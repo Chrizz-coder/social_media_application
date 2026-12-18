@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Heart, MessageCircle, Send, Bookmark, MoreHorizontal, Trash2, Flag } from "lucide-react";
+import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Trash2, Check, Flag } from "lucide-react";
 import { useMutation } from "@apollo/client/react";
 import { useState, useRef, useCallback } from "react";
 import { cn } from "@/lib/utils";
@@ -37,7 +37,7 @@ interface PostCardProps {
 
 function relativeTime(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
-  const s = Math.floor(diff / 1000);
+  const s = Math.max(0, Math.floor(diff / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m`;
@@ -50,9 +50,12 @@ function relativeTime(dateStr: string): string {
 
 function fullTimestamp(dateStr: string): string {
   return new Date(dateStr).toLocaleString("en-US", {
-    month: "long", day: "numeric", year: "numeric",
-    hour: "numeric", minute: "2-digit",
-  }).toUpperCase();
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
@@ -61,9 +64,8 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
   const [likeAnim, setLikeAnim] = useState(false);
   const [heartOverlay, setHeartOverlay] = useState(false);
   const [bookmarkAnim, setBookmarkAnim] = useState(false);
+  const [copied, setCopied] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
-
-  // Double-tap detection
   const lastTapRef = useRef<number>(0);
 
   const [likePost] = useMutation(LIKE_POST, { variables: { postId: post.id } });
@@ -127,7 +129,12 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
     if (post.likedByMe) {
       unlikePost({
         optimisticResponse: {
-          unlikePost: { __typename: "Post", id: post.id, likeCount: post.likeCount - 1, likedByMe: false },
+          unlikePost: {
+            __typename: "Post",
+            id: post.id,
+            likeCount: Math.max(0, post.likeCount - 1),
+            likedByMe: false,
+          },
         },
       });
     } else {
@@ -141,78 +148,87 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
     }
   };
 
-  // Double-tap to like with big heart overlay
+  const handleShare = async () => {
+    const shareUrl = `${window.location.origin}/post/${post.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ url: shareUrl, text: post.content.slice(0, 120) });
+        return;
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // User cancelled share or clipboard unavailable
+    }
+  };
+
   const handleTap = () => {
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
       triggerLike();
       setHeartOverlay(true);
-      setTimeout(() => setHeartOverlay(false), 800);
+      setTimeout(() => setHeartOverlay(false), 750);
     }
     lastTapRef.current = now;
   };
 
   return (
-    <article
-      className="border-b animate-fade-up"
-      style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}
-    >
-      {/* ── Header ─────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-3 py-3">
-        <Link href={`/profile/${post.author.username}`} className="flex items-center gap-2.5 min-w-0">
-          <Avatar src={post.author.avatarUrl} alt={post.author.displayName} size={32} />
-          <div className="flex items-center gap-1 min-w-0">
-            <span
-              className="text-sm font-semibold truncate hover:opacity-70 transition-opacity"
-              style={{ color: "var(--color-text-primary)" }}
-            >
-              {post.author.username}
-            </span>
-            {post.author.isVerified && <VerifiedBadge size="sm" />}
-            <span style={{ color: "var(--color-text-secondary)", fontSize: 13 }}>
-              &nbsp;•&nbsp;{relativeTime(post.createdAt)}
-            </span>
+    <article className="border-b sm:border sm:rounded-2xl sm:mb-4 border-border bg-card overflow-hidden animate-fade-up transition-colors">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 py-3.5">
+        <Link href={`/profile/${post.author.username}`} className="flex items-center gap-3 min-w-0 group">
+          <Avatar src={post.author.avatarUrl} alt={post.author.displayName} size={36} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-semibold truncate text-foreground group-hover:opacity-75 transition-opacity">
+                {post.author.displayName}
+              </span>
+              {post.author.isVerified && <VerifiedBadge size="sm" />}
+            </div>
+            <p className="text-xs text-muted-foreground truncate">
+              @{post.author.username} · <time dateTime={post.createdAt} title={fullTimestamp(post.createdAt)}>{relativeTime(post.createdAt)}</time>
+            </p>
           </div>
         </Link>
 
-        {/* More menu */}
+        {/* Actions menu */}
         <div className="relative" ref={moreRef}>
           <button
+            type="button"
             onClick={() => setMoreOpen((v) => !v)}
-            className="touch-target rounded-full hover:bg-secondary transition-colors"
-            style={{ color: "var(--color-text-primary)" }}
+            aria-label="Post options"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
           >
-            <MoreHorizontal size={20} />
+            <MoreHorizontal size={18} />
           </button>
 
           {moreOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
-              <div
-                className="absolute right-0 top-full mt-1 z-50 rounded-xl overflow-hidden shadow-xl border w-44"
-                style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}
-              >
+              <div className="absolute right-0 top-full mt-1 z-50 rounded-xl overflow-hidden shadow-lg border border-border bg-card w-44">
                 {isOwner ? (
                   <button
+                    type="button"
                     onClick={() => { deletePost(); setMoreOpen(false); }}
-                    className="flex w-full items-center gap-2.5 px-4 py-3 text-sm font-semibold transition-colors hover:bg-secondary"
+                    className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary"
                     style={{ color: "var(--color-danger)" }}
                   >
-                    <Trash2 size={16} /> Delete
+                    <Trash2 size={15} /> Delete post
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => setMoreOpen(false)}
-                    className="flex w-full items-center gap-2.5 px-4 py-3 text-sm font-semibold transition-colors hover:bg-secondary"
-                    style={{ color: "var(--color-danger)" }}
+                    className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-secondary text-muted-foreground"
                   >
-                    <Flag size={16} /> Report
+                    <Flag size={15} /> Dismiss
                   </button>
                 )}
                 <button
+                  type="button"
                   onClick={() => setMoreOpen(false)}
-                  className="flex w-full items-center px-4 py-3 text-sm transition-colors hover:bg-secondary"
-                  style={{ color: "var(--color-text-primary)" }}
+                  className="flex w-full items-center px-4 py-2.5 text-sm transition-colors hover:bg-secondary text-foreground"
                 >
                   Cancel
                 </button>
@@ -222,143 +238,98 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
         </div>
       </div>
 
-      {/* ── Media ──────────────────────────────────────────────────── */}
-      {post.imageUrl ? (
-        <div
-          className="relative w-full overflow-hidden bg-black cursor-pointer select-none"
-          style={{ aspectRatio: "4/5" }}
-          onClick={handleTap}
-        >
-          <Image
-            src={post.imageUrl}
-            alt="Post image"
-            fill
-            className="object-cover"
-            sizes="(max-width: 630px) 100vw, 630px"
-            draggable={false}
-          />
-          {/* Double-tap heart overlay */}
-          {heartOverlay && (
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <Heart
-                size={96}
-                className="animate-heart-burst fill-white drop-shadow-2xl"
-                style={{ color: "white" }}
-              />
-            </div>
-          )}
+      {/* Text-only post body renders prominently above media/actions */}
+      {!post.imageUrl && (
+        <div className="px-4 pb-3 cursor-pointer select-text" onClick={handleTap}>
+          <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
+            <ParsedContent text={post.content} />
+          </p>
         </div>
-      ) : (
-        /* Text-only post — tappable area */
-        <div
-          className="w-full px-3 py-2 cursor-pointer select-none"
-          onClick={handleTap}
-        />
       )}
 
-      {/* ── Action row ─────────────────────────────────────────────── */}
-      <div className="px-3 pt-3 pb-1 flex items-center justify-between">
+      {/* Image media */}
+      {post.imageUrl && (
+        <>
+          <div className="px-4 pb-3">
+            <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
+              <ParsedContent text={post.content} />
+            </p>
+          </div>
+          <div
+            className="relative w-full overflow-hidden bg-secondary cursor-pointer select-none"
+            style={{ aspectRatio: "4/3" }}
+            onClick={handleTap}
+          >
+            <Image
+              src={post.imageUrl}
+              alt={`Post by ${post.author.displayName}`}
+              fill
+              className="object-cover"
+              sizes="(max-width: 660px) 100vw, 660px"
+              draggable={false}
+            />
+            {heartOverlay && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <Heart size={84} className="animate-heart-burst fill-white text-white drop-shadow-xl" />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Action bar */}
+      <div className="px-3 py-2 flex items-center justify-between border-t border-border/50">
         <div className="flex items-center gap-1">
-          {/* Like */}
           <button
+            type="button"
             onClick={toggleLike}
-            className="touch-target transition-opacity hover:opacity-60"
-            style={{ color: post.likedByMe ? "var(--color-danger)" : "var(--color-text-primary)" }}
-            aria-label="Like post"
+            aria-label={post.likedByMe ? "Unlike post" : "Like post"}
+            aria-pressed={post.likedByMe}
+            className="flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors hover:bg-secondary"
+            style={{ color: post.likedByMe ? "var(--color-danger)" : "var(--color-text-secondary)" }}
           >
             <Heart
-              size={24}
-              strokeWidth={1.75}
-              className={cn(
-                "transition-colors",
-                likeAnim && "animate-like-pop",
-                post.likedByMe && "fill-current"
-              )}
+              size={19}
+              strokeWidth={1.85}
+              className={cn(likeAnim && "animate-like-pop", post.likedByMe && "fill-current")}
             />
+            {post.likeCount > 0 && <span className="tabular-nums">{post.likeCount.toLocaleString()}</span>}
           </button>
 
-          {/* Comment */}
           <Link
             href={`/post/${post.id}`}
-            className="touch-target transition-opacity hover:opacity-60"
-            style={{ color: "var(--color-text-primary)" }}
-            aria-label="View comments"
+            aria-label="Comments"
+            className="flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-secondary hover:text-foreground"
           >
-            <MessageCircle size={24} strokeWidth={1.75} />
+            <MessageCircle size={19} strokeWidth={1.85} />
+            {post.commentCount > 0 && <span className="tabular-nums">{post.commentCount.toLocaleString()}</span>}
           </Link>
 
-          {/* Share */}
           <button
-            className="touch-target transition-opacity hover:opacity-60"
-            style={{ color: "var(--color-text-primary)" }}
-            aria-label="Share post"
+            type="button"
+            onClick={handleShare}
+            aria-label={copied ? "Link copied" : "Share post"}
+            className="flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-secondary hover:text-foreground"
           >
-            <Send size={24} strokeWidth={1.75} />
+            {copied ? <Check size={18} style={{ color: "var(--color-brand)" }} /> : <Share2 size={18} strokeWidth={1.85} />}
+            {copied && <span style={{ color: "var(--color-brand)" }}>Copied</span>}
           </button>
         </div>
 
-        {/* Bookmark (right-aligned) */}
         <button
+          type="button"
           onClick={toggleBookmark}
-          className="touch-target transition-opacity hover:opacity-60"
-          style={{ color: "var(--color-text-primary)" }}
-          aria-label="Bookmark post"
+          aria-label={post.bookmarkedByMe ? "Remove bookmark" : "Bookmark post"}
+          aria-pressed={Boolean(post.bookmarkedByMe)}
+          className="flex items-center justify-center rounded-xl p-2 transition-colors hover:bg-secondary"
+          style={{ color: post.bookmarkedByMe ? "var(--color-brand)" : "var(--color-text-secondary)" }}
         >
           <Bookmark
-            size={24}
-            strokeWidth={1.75}
-            className={cn(
-              bookmarkAnim && "animate-bookmark-pulse",
-              post.bookmarkedByMe && "fill-current"
-            )}
+            size={19}
+            strokeWidth={1.85}
+            className={cn(bookmarkAnim && "animate-bookmark-pulse", post.bookmarkedByMe && "fill-current")}
           />
         </button>
-      </div>
-
-      {/* ── Like count ─────────────────────────────────────────────── */}
-      {post.likeCount > 0 && (
-        <div className="px-3 pb-1">
-          <span className="text-sm font-semibold" style={{ color: "var(--color-text-primary)" }}>
-            {post.likeCount.toLocaleString()} {post.likeCount === 1 ? "like" : "likes"}
-          </span>
-        </div>
-      )}
-
-      {/* ── Caption ────────────────────────────────────────────────── */}
-      <div className="px-3 pb-1">
-        <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>
-          <Link
-            href={`/profile/${post.author.username}`}
-            className="font-semibold hover:opacity-70 transition-opacity mr-1.5"
-          >
-            {post.author.username}
-          </Link>
-          <ParsedContent text={post.content} />
-        </span>
-      </div>
-
-      {/* ── Comments preview ───────────────────────────────────────── */}
-      {post.commentCount > 0 && (
-        <div className="px-3 pb-1">
-          <Link
-            href={`/post/${post.id}`}
-            className="text-sm hover:opacity-70 transition-opacity"
-            style={{ color: "var(--color-text-secondary)" }}
-          >
-            View all {post.commentCount} comment{post.commentCount !== 1 ? "s" : ""}
-          </Link>
-        </div>
-      )}
-
-      {/* ── Timestamp ──────────────────────────────────────────────── */}
-      <div className="px-3 pb-3">
-        <time
-          dateTime={post.createdAt}
-          className="text-[11px] tracking-wide uppercase"
-          style={{ color: "var(--color-text-secondary)" }}
-        >
-          {fullTimestamp(post.createdAt)}
-        </time>
       </div>
     </article>
   );

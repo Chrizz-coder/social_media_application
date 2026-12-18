@@ -32,7 +32,7 @@ export function Avatar({ src, alt, size = 40, className, hasStory = false, hasUn
         height: size,
         fontSize: size * 0.38,
         fontWeight: 600,
-        background: "linear-gradient(45deg, #833AB4, #E1306C)",
+        background: "var(--color-brand-gradient)",
         color: "#fff",
         flexShrink: 0,
       }}

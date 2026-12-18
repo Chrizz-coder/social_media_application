@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 /**
  * Edge-compatible auth config — no Node.js APIs, no mongoose.
  * Used by middleware.ts to protect routes without hitting the DB.
- * The full config (with MongoDB adapter + JWT upsert) lives in auth.ts.
+ * The full config (with JWT user upsert + Neo4j sync) lives in auth.ts.
  */
 export const authConfig = {
   session: { strategy: "jwt" },
@@ -14,7 +14,7 @@ export const authConfig = {
   callbacks: {
     // Route protection — runs in the Edge Runtime on every request
     authorized({ auth, request: { nextUrl } }) {
-      const isLoggedIn  = !!auth?.user;
+      const isLoggedIn = !!auth?.user;
       const { pathname } = nextUrl;
 
       const isAuthPage = pathname.startsWith("/login");
@@ -24,12 +24,18 @@ export const authConfig = {
         pathname === "/compose" ||
         pathname === "/notifications" ||
         pathname === "/search" ||
+        pathname === "/messages" ||
+        pathname.startsWith("/messages/") ||
+        pathname === "/saved" ||
+        pathname === "/analytics" ||
+        pathname.startsWith("/settings") ||
         pathname.startsWith("/profile/") ||
-        pathname.startsWith("/post/");
+        pathname.startsWith("/post/") ||
+        pathname.startsWith("/reels/upload");
 
       if (isAuthPage) {
         if (isLoggedIn) return NextResponse.redirect(new URL("/feed", nextUrl));
-        return true; // allow login page for unauthenticated users
+        return true;
       }
 
       if (isProtectedRoute && !isLoggedIn) {
@@ -39,10 +45,17 @@ export const authConfig = {
       return true;
     },
 
-    // Minimal session callback — real logic is in auth.ts
+    // Minimal session callback — full logic lives in auth.ts
     session({ session, token }) {
       if (session.user && token.sub) {
-        (session.user as typeof session.user & { _id: string })._id = token.sub;
+        const userWithMeta = session.user as typeof session.user & {
+          _id: string;
+          username?: string;
+        };
+        userWithMeta._id = token.sub;
+        if (typeof token.username === "string") {
+          userWithMeta.username = token.username;
+        }
       }
       return session;
     },

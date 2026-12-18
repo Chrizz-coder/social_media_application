@@ -43,7 +43,7 @@ export function StoryBar() {
   return (
     <>
       <div
-        className="flex gap-4 overflow-x-auto px-4 py-3 border-b"
+        className="flex gap-4 overflow-x-auto px-4 py-3.5 border-b sm:border-b-0"
         style={{
           borderColor: "var(--color-border)",
           scrollbarWidth: "none",

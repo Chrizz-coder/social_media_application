@@ -6,13 +6,25 @@ import { useSession } from "next-auth/react";
 import { useQuery } from "@apollo/client/react";
 import { GET_SUGGESTED_USERS, GET_TRENDING_HASHTAGS } from "@/lib/gql/queries";
 import { FollowButton } from "@/components/user/FollowButton";
-import { Loader2 } from "lucide-react";
+import { Hash, Users } from "lucide-react";
+
+function SuggestionSkeleton() {
+  return (
+    <div className="flex items-center gap-3 animate-pulse">
+      <div className="h-9 w-9 rounded-full bg-secondary shrink-0" />
+      <div className="flex-1 space-y-1.5">
+        <div className="h-3 w-24 rounded bg-secondary" />
+        <div className="h-2.5 w-16 rounded bg-secondary" />
+      </div>
+      <div className="h-7 w-16 rounded-lg bg-secondary" />
+    </div>
+  );
+}
 
 export function RightSidebar() {
   const { data: session } = useSession();
-  const user = session?.user as any;
+  const user = session?.user as { _id?: string; username?: string; name?: string; image?: string } | undefined;
 
-  // Query suggested users only if authenticated
   const {
     data: suggestedData,
     loading: loadingSuggestions,
@@ -32,75 +44,75 @@ export function RightSidebar() {
 
   const suggestions: any[] = suggestedData?.suggestedUsers ?? [];
   const trending: any[] = trendingData?.trendingHashtags ?? [];
+  const profileHref = user?.username ? `/profile/${user.username}` : "/settings/profile";
 
   return (
-    <aside className="sticky top-0 h-screen overflow-y-auto py-8 px-4" style={{ width: 320 }}>
-      {/* Current user */}
+    <aside className="sticky top-0 h-screen overflow-y-auto py-6 px-5 space-y-5" style={{ width: 320 }}>
+      {/* Current user card */}
       {user && (
-        <div className="flex items-center gap-3 mb-6">
-          <Avatar src={user.image} alt={user.name ?? "User"} size={44} />
+        <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5">
+          <Avatar src={user.image} alt={user.name ?? "User"} size={40} />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold truncate" style={{ color: "var(--color-text-primary)" }}>
-              {user.username ?? user.name}
+            <p className="text-sm font-semibold truncate text-foreground">
+              {user.name ?? user.username ?? "Member"}
             </p>
-            <p className="text-sm truncate" style={{ color: "var(--color-text-secondary)" }}>
-              {user.name}
+            <p className="text-xs truncate text-muted-foreground">
+              {user.username ? `@${user.username}` : "Signed in"}
             </p>
           </div>
           <Link
-            href="/login"
-            className="text-xs font-semibold hover:opacity-70 transition-opacity"
-            style={{ color: "var(--color-interactive)" }}
+            href={profileHref}
+            className="text-xs font-semibold hover:opacity-75 transition-opacity"
+            style={{ color: "var(--color-brand)" }}
           >
-            Switch
+            Profile
           </Link>
         </div>
       )}
 
       {/* Suggested for you */}
       {session && (
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-sm font-semibold" style={{ color: "var(--color-text-secondary)" }}>
-              Suggested for you
-            </span>
+        <section className="rounded-2xl border border-border bg-card p-4 space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Users size={14} /> Suggested people
+            </h2>
             <Link
               href="/search"
-              className="text-xs font-semibold hover:opacity-70 transition-opacity"
-              style={{ color: "var(--color-text-primary)" }}
+              className="text-xs font-medium hover:underline"
+              style={{ color: "var(--color-brand)" }}
             >
-              See All
+              See all
             </Link>
           </div>
 
           {loadingSuggestions && (
-            <div className="flex justify-center py-4">
-              <Loader2 size={18} className="animate-spin text-muted-foreground" />
+            <div className="space-y-3">
+              <SuggestionSkeleton />
+              <SuggestionSkeleton />
+              <SuggestionSkeleton />
             </div>
           )}
 
           {errorSuggestions && (
-            <p className="text-xs text-muted-foreground py-2 text-center">
-              Failed to load suggestions.
+            <p className="text-xs text-muted-foreground py-2">
+              Unable to load suggestions right now.
             </p>
           )}
 
           {!loadingSuggestions && !errorSuggestions && suggestions.length > 0 && (
-            <div className="flex flex-col gap-3">
+            <div className="space-y-3">
               {suggestions.map((u) => (
-                <div key={u.id} className="flex items-center gap-3">
-                  <Avatar src={u.avatarUrl} alt={u.displayName} size={32} />
+                <div key={u.id} className="flex items-center gap-2.5">
+                  <Avatar src={u.avatarUrl} alt={u.displayName} size={34} />
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/profile/${u.username}`}
-                      className="text-sm font-semibold block truncate hover:opacity-70 transition-opacity"
-                      style={{ color: "var(--color-text-primary)" }}
+                      className="text-sm font-semibold block truncate text-foreground hover:opacity-75 transition-opacity"
                     >
-                      {u.username}
-                    </Link>
-                    <p className="text-xs truncate" style={{ color: "var(--color-text-secondary)" }}>
                       {u.displayName}
-                    </p>
+                    </Link>
+                    <p className="text-xs truncate text-muted-foreground">@{u.username}</p>
                   </div>
                   <FollowButton
                     username={u.username}
@@ -113,46 +125,47 @@ export function RightSidebar() {
           )}
 
           {!loadingSuggestions && !errorSuggestions && suggestions.length === 0 && (
-            <p className="text-xs text-muted-foreground py-2 text-center">
-              No suggestions available.
+            <p className="text-xs text-muted-foreground py-1">
+              You&apos;re all caught up on suggestions.
             </p>
           )}
-        </div>
+        </section>
       )}
 
       {/* Trending hashtags */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <span className="text-sm font-semibold" style={{ color: "var(--color-text-secondary)" }}>
-            Trending
-          </span>
-        </div>
+      <section className="rounded-2xl border border-border bg-card p-4 space-y-3.5">
+        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <Hash size={14} /> Trending topics
+        </h2>
 
         {loadingTrending && (
-          <div className="flex justify-center py-4">
-            <Loader2 size={18} className="animate-spin text-muted-foreground" />
+          <div className="space-y-2.5 animate-pulse">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex justify-between items-center">
+                <div className="h-3 w-24 rounded bg-secondary" />
+                <div className="h-2.5 w-12 rounded bg-secondary" />
+              </div>
+            ))}
           </div>
         )}
 
         {errorTrending && (
-          <p className="text-xs text-muted-foreground py-2 text-center">
-            Failed to load trending tags.
+          <p className="text-xs text-muted-foreground py-1">
+            Unable to load trending topics.
           </p>
         )}
 
         {!loadingTrending && !errorTrending && trending.length > 0 && (
-          <div className="flex flex-col gap-3">
+          <div className="space-y-1">
             {trending.map((h) => (
               <Link
                 key={h.id}
                 href={`/hashtag/${h.name}`}
-                className="flex items-center justify-between hover:opacity-70 transition-opacity"
+                className="flex items-center justify-between rounded-xl px-2.5 py-2 hover:bg-secondary transition-colors"
               >
-                <span className="text-sm font-semibold" style={{ color: "var(--color-text-primary)" }}>
-                  #{h.name}
-                </span>
-                <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                  {h.totalCount} posts
+                <span className="text-sm font-semibold text-foreground">#{h.name}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {h.totalCount} {h.totalCount === 1 ? "post" : "posts"}
                 </span>
               </Link>
             ))}
@@ -160,23 +173,20 @@ export function RightSidebar() {
         )}
 
         {!loadingTrending && !errorTrending && trending.length === 0 && (
-          <p className="text-xs text-muted-foreground py-2 text-center">
-            No trending hashtags yet.
+          <p className="text-xs text-muted-foreground py-1">
+            No trending hashtags yet. Start a conversation with #tags.
           </p>
         )}
-      </div>
+      </section>
 
-      {/* Footer links */}
-      <div className="mt-8 flex flex-wrap gap-2">
-        {["About", "Help", "Privacy", "Terms", "Locations", "Language"].map((l) => (
-          <span key={l} className="text-[11px] cursor-pointer hover:underline" style={{ color: "var(--color-text-secondary)" }}>
-            {l}
-          </span>
-        ))}
-        <p className="w-full text-[11px] mt-2" style={{ color: "var(--color-text-secondary)" }}>
-          © 2025 SOCIALAPP
-        </p>
-      </div>
+      <footer className="px-2 text-[11px] text-muted-foreground space-y-1.5">
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          <Link href="/explore" className="hover:underline">Explore</Link>
+          <Link href="/search" className="hover:underline">Search</Link>
+          <Link href="/settings/profile" className="hover:underline">Settings</Link>
+        </div>
+        <p>© {new Date().getFullYear()} Social</p>
+      </footer>
     </aside>
   );
 }
