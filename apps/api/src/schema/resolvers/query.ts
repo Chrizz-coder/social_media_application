@@ -1,9 +1,10 @@
-import { GraphQLError } from 'graphql';
+import mongoose from 'mongoose';
 import { User } from '../../models/User';
 import { Post } from '../../models/Post';
 import { Comment } from '../../models/Comment';
 import { Follow } from '../../models/Follow';
 import { Like } from '../../models/Like';
+import { getRecommendedUserIds } from '../../services/neo4jFollowService';
 import type { Context } from '../../context';
 import type { IUser, IPost, IComment } from '@social/types';
 import { incrementPostViewCount } from './explore';
@@ -17,13 +18,21 @@ function clampLimit(limit?: number | null): number {
   return Math.min(limit, MAX_LIMIT);
 }
 
+const VALID_USER_FILTER = {
+  username: { $exists: true, $nin: [null, ''] },
+};
+
 async function paginatePosts(
   filter: Record<string, unknown>,
   take: number,
   cursor?: string | null
 ) {
-  if (cursor) filter._id = { $lt: cursor };
-  const docs = await Post.find(filter).sort({ _id: -1 }).limit(take + 1).lean<IPost[]>();
+  const queryFilter: Record<string, unknown> = {
+    isArchived: { $ne: true },
+    ...filter,
+  };
+  if (cursor) queryFilter._id = { $lt: cursor };
+  const docs = await Post.find(queryFilter).sort({ _id: -1 }).limit(take + 1).lean<IPost[]>();
   const hasNextPage = docs.length > take;
   const edges = hasNextPage ? docs.slice(0, take) : docs;
   return {
@@ -41,16 +50,20 @@ export const QueryResolvers = {
   },
 
   async user(_: unknown, { username }: { username: string }): Promise<IUser | null> {
+    if (!username.trim()) return null;
     return User.findOne({ username }).lean<IUser>();
   },
 
   async post(_: unknown, { id }: { id: string }): Promise<IPost | null> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    const post = await Post.findById(id).lean<IPost>();
+    if (!post) return null;
     incrementPostViewCount(id);
     incrementPostImpressions(id);
-    return Post.findById(id).lean<IPost>();
+    return post;
   },
 
-  /** Global feed — all posts, newest first */
+  /** Global feed — all non-archived posts, newest first */
   async posts(
     _: unknown,
     { limit, cursor }: { limit?: number | null; cursor?: string | null }
@@ -58,7 +71,7 @@ export const QueryResolvers = {
     return paginatePosts({}, clampLimit(limit), cursor);
   },
 
-  /** Home feed — posts from users the viewer follows */
+  /** Home feed — posts from users the viewer follows (plus own posts) */
   async feed(
     _: unknown,
     { limit, cursor }: { limit?: number | null; cursor?: string | null },
@@ -68,11 +81,8 @@ export const QueryResolvers = {
       return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
     }
     const follows = await Follow.find({ follower: ctx.viewer._id }).lean();
-    const followingIds = follows.map((f) => f.following);
-    if (followingIds.length === 0) {
-      return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
-    }
-    return paginatePosts({ author: { $in: followingIds } }, clampLimit(limit), cursor);
+    const authorIds = [ctx.viewer._id, ...follows.map((f) => f.following)];
+    return paginatePosts({ author: { $in: authorIds } }, clampLimit(limit), cursor);
   },
 
   async userPosts(
@@ -99,7 +109,10 @@ export const QueryResolvers = {
     const hasNextPage = likes.length > take;
     const raw = hasNextPage ? likes.slice(0, take) : likes;
     const postIds = raw.map((l) => l.post);
-    const posts = await Post.find({ _id: { $in: postIds } }).lean<IPost[]>();
+    const posts = await Post.find({
+      _id: { $in: postIds },
+      isArchived: { $ne: true },
+    }).lean<IPost[]>();
     const pMap = new Map(posts.map((p) => [String(p._id), p]));
     const edges = postIds.map((id) => pMap.get(String(id))).filter(Boolean) as IPost[];
 
@@ -116,6 +129,9 @@ export const QueryResolvers = {
     _: unknown,
     { postId, limit, cursor }: { postId: string; limit?: number | null; cursor?: string | null }
   ) {
+    if (!mongoose.Types.ObjectId.isValid(postId)) {
+      return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
+    }
     const take = clampLimit(limit);
     const filter: Record<string, unknown> = { post: postId };
     if (cursor) filter._id = { $lt: cursor };
@@ -136,20 +152,57 @@ export const QueryResolvers = {
     { limit }: { limit?: number | null },
     ctx: Context
   ): Promise<IUser[]> {
-    const take = Math.min(limit ?? 5, 20);
+    const take = Math.min(Math.max(limit ?? 5, 1), 20);
 
-    let excludeUserIds: any[] = [];
+    const excludeUserIds: any[] = [];
     if (ctx.viewer) {
       excludeUserIds.push(ctx.viewer._id);
       const follows = await Follow.find({ follower: ctx.viewer._id }).lean();
       excludeUserIds.push(...follows.map((f) => f.following));
     }
 
-    const filter = excludeUserIds.length > 0 ? { _id: { $nin: excludeUserIds } } : {};
+    const results: IUser[] = [];
+    const seenIds = new Set<string>(excludeUserIds.map(String));
 
-    return User.find(filter)
-      .sort({ username: 1 })
-      .limit(take)
-      .lean<IUser[]>();
+    // Prefer Neo4j friend-of-friend recommendations when signed in and available
+    if (ctx.viewer) {
+      const recommendedIds = await getRecommendedUserIds(String(ctx.viewer._id), take);
+      if (recommendedIds && recommendedIds.length > 0) {
+        const validRecIds = recommendedIds.filter(
+          (id) => mongoose.Types.ObjectId.isValid(id) && !seenIds.has(id)
+        );
+        if (validRecIds.length > 0) {
+          const recUsers = await User.find({
+            _id: { $in: validRecIds },
+            ...VALID_USER_FILTER,
+          }).lean<IUser[]>();
+          const recMap = new Map(recUsers.map((u) => [String(u._id), u]));
+          for (const id of validRecIds) {
+            const user = recMap.get(id);
+            if (user) {
+              results.push(user);
+              seenIds.add(id);
+            }
+          }
+        }
+      }
+    }
+
+    const remaining = take - results.length;
+    if (remaining > 0) {
+      const fallbackFilter: Record<string, unknown> = { ...VALID_USER_FILTER };
+      if (seenIds.size > 0) {
+        fallbackFilter._id = {
+          $nin: [...seenIds].filter((id) => mongoose.Types.ObjectId.isValid(id)),
+        };
+      }
+      const fallbackUsers = await User.find(fallbackFilter)
+        .sort({ followerCount: -1, username: 1 })
+        .limit(remaining)
+        .lean<IUser[]>();
+      results.push(...fallbackUsers);
+    }
+
+    return results;
   },
 };

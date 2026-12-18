@@ -1,13 +1,16 @@
 import { GraphQLError } from 'graphql';
 import { Post } from '../../models/Post';
 import { Comment } from '../../models/Comment';
+import { Like } from '../../models/Like';
+import { Bookmark } from '../../models/Bookmark';
+import { PostAnalytics } from '../../models/PostAnalytics';
 import { Notification } from '../../models/Notification';
-import { Follow } from '../../models/Follow';
 import { User } from '../../models/User';
 import { pubsub, EVENTS } from '../../pubsub';
 import type { Context } from '../../context';
 import type { IPost, IComment, INotification } from '@social/types';
 import {
+  UpdateProfileInputSchema,
   CreatePostInputSchema,
   UpdatePostInputSchema,
   CreateCommentInputSchema,
@@ -40,14 +43,15 @@ function validate<T>(
 export const MutationResolvers = {
   async updateProfile(
     _: unknown,
-    { input }: { input: { displayName?: string; bio?: string; avatarUrl?: string } },
+    { input }: { input: unknown },
     ctx: Context
   ) {
     const viewer = requireAuth(ctx);
+    const data = validate(UpdateProfileInputSchema, input);
     const update: Record<string, unknown> = {};
-    if (input.displayName !== undefined) update.displayName = input.displayName;
-    if (input.bio         !== undefined) update.bio         = input.bio;
-    if (input.avatarUrl   !== undefined) update.avatarUrl   = input.avatarUrl;
+    if (data.displayName !== undefined) update.displayName = data.displayName;
+    if (data.bio         !== undefined) update.bio         = data.bio;
+    if (data.avatarUrl   !== undefined) update.avatarUrl   = data.avatarUrl || null;
     return User.findByIdAndUpdate(viewer._id, update, { new: true }).lean();
   },
 
@@ -57,7 +61,12 @@ export const MutationResolvers = {
 
     const hashtags = parseHashtags(data.content);
 
-    const post = await Post.create({ ...data, author: viewer._id, hashtags });
+    const post = await Post.create({
+      ...data,
+      imageUrl: data.imageUrl || undefined,
+      author: viewer._id,
+      hashtags,
+    });
 
     if (hashtags.length > 0) {
       upsertHashtags(hashtags, 'postCount').catch(() => {});
@@ -84,8 +93,17 @@ export const MutationResolvers = {
       throw new GraphQLError('Forbidden.', { extensions: { code: 'FORBIDDEN' } });
 
     const update: Record<string, unknown> = {};
-    if (data.content  !== undefined) update.content  = data.content;
-    if (data.imageUrl !== undefined) update.imageUrl = data.imageUrl;
+    if (data.content !== undefined) {
+      update.content = data.content;
+      const prevTags: string[] = (post as any).hashtags || [];
+      const nextTags = parseHashtags(data.content);
+      update.hashtags = nextTags;
+      const added = nextTags.filter((t) => !prevTags.includes(t));
+      const removed = prevTags.filter((t) => !nextTags.includes(t));
+      if (added.length > 0) upsertHashtags(added, 'postCount').catch(() => {});
+      if (removed.length > 0) decrementHashtags(removed, 'postCount').catch(() => {});
+    }
+    if (data.imageUrl !== undefined) update.imageUrl = data.imageUrl || null;
 
     return Post.findByIdAndUpdate(id, update, { new: true })
       .populate('author')
@@ -100,7 +118,13 @@ export const MutationResolvers = {
       throw new GraphQLError('Forbidden.', { extensions: { code: 'FORBIDDEN' } });
 
     await Post.findByIdAndDelete(id);
-    await Comment.deleteMany({ post: id });
+    await Promise.all([
+      Comment.deleteMany({ post: id }),
+      Like.deleteMany({ post: id }),
+      Bookmark.deleteMany({ post: id }),
+      Notification.deleteMany({ post: id }),
+      PostAnalytics.deleteMany({ post: id }),
+    ]);
 
     const hashtags = (post as any).hashtags || [];
     if (hashtags.length > 0) {
@@ -167,7 +191,15 @@ export const MutationResolvers = {
       throw new GraphQLError('Forbidden.', { extensions: { code: 'FORBIDDEN' } });
 
     await Comment.findByIdAndDelete(id);
-    await Post.findByIdAndUpdate(comment.post, { $inc: { commentCount: -1 } });
+    await Post.findByIdAndUpdate(comment.post, [
+      {
+        $set: {
+          commentCount: {
+            $max: [0, { $subtract: [{ $ifNull: ['$commentCount', 0] }, 1] }],
+          },
+        },
+      },
+    ]);
     return true;
   },
 };

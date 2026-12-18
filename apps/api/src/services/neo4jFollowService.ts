@@ -48,3 +48,43 @@ export async function deleteFollowRelation(
     DELETE r
   `, { followerId, followingId });
 }
+
+/**
+ * Return friend-of-friend recommendations ordered by mutual follow count.
+ * Returns null if Neo4j is unconfigured or temporarily unavailable so callers
+ * can fall back to MongoDB gracefully.
+ */
+export async function getRecommendedUserIds(
+  userId: string,
+  limit: number,
+): Promise<string[] | null> {
+  try {
+    const session = getDriver().session();
+    try {
+      const result = await session.executeRead(
+        async (tx) =>
+          tx.run(
+            `
+            MATCH (me:User {id: $userId})-[:FOLLOWS]->(:User)-[:FOLLOWS]->(candidate:User)
+            WHERE candidate.id <> $userId
+              AND NOT (me)-[:FOLLOWS]->(candidate)
+            RETURN candidate.id AS id, count(*) AS mutuals
+            ORDER BY mutuals DESC
+            LIMIT toInteger($limit)
+            `,
+            { userId, limit },
+          ),
+        { timeout: 3000 },
+      );
+      return result.records
+        .map((record) => String(record.get('id')))
+        .filter(Boolean);
+    } finally {
+      await session.close();
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.name : 'UnknownError';
+    console.warn('[neo4j] recommendations failed (%s). Falling back to MongoDB.', reason);
+    return null;
+  }
+}

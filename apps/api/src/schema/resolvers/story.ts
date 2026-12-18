@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { GraphQLError } from 'graphql';
 import { Story } from '../../models/Story';
 import { Follow } from '../../models/Follow';
@@ -130,15 +131,24 @@ export const StoryMutations = {
     }
 
     await Story.findByIdAndDelete(id);
-    await User.findByIdAndUpdate(viewer._id, { $inc: { storiesCount: -1 } });
+    await User.findByIdAndUpdate(viewer._id, [
+      {
+        $set: {
+          storiesCount: {
+            $max: [0, { $subtract: [{ $ifNull: ['$storiesCount', 0] }, 1] }],
+          },
+        },
+      },
+    ]);
     return true;
   },
 
   async viewStory(_: unknown, { id }: { id: string }, ctx: Context) {
     const viewer = requireAuth(ctx);
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
 
-    await Story.findByIdAndUpdate(
-      id,
+    const updated = await Story.findOneAndUpdate(
+      { _id: id, expiresAt: { $gt: new Date() } },
       {
         $addToSet: {
           viewers: { user: viewer._id, viewedAt: new Date() },
@@ -146,7 +156,7 @@ export const StoryMutations = {
       }
     );
 
-    return true;
+    return Boolean(updated);
   },
 };
 

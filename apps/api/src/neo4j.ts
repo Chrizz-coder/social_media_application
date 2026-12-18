@@ -3,6 +3,14 @@ import neo4j, { Driver } from 'neo4j-driver';
 // One lazy driver per API process. Each operation owns its session.
 let _driver: Driver | null = null;
 
+export function isNeo4jConfigured(): boolean {
+  return Boolean(
+    process.env.NEO4J_URI &&
+    process.env.NEO4J_USERNAME &&
+    process.env.NEO4J_PASSWORD
+  );
+}
+
 export function getDriver(): Driver {
   if (_driver) return _driver;
 
@@ -24,4 +32,15 @@ export function getDriver(): Driver {
   });
 
   return _driver;
+}
+
+export async function closeDriver(): Promise<void> {
+  if (!_driver) return;
+  const driver = _driver;
+  _driver = null;
+  try {
+    await driver.close();
+  } catch {
+    // Ignore close errors during shutdown
+  }
 }

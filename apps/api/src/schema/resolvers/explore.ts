@@ -1,8 +1,8 @@
+import mongoose from 'mongoose';
 import { Post } from '../../models/Post';
 import { Follow } from '../../models/Follow';
-import { redis } from '../../redis';
+import { safeRedisGet, safeRedisSet } from '../../redis';
 import type { Context } from '../../context';
-import type { IPost } from '@social/types';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -20,21 +20,26 @@ export const ExploreQueries = {
     ctx: Context
   ) {
     const take = clampLimit(limit);
+    const viewerKey = ctx.viewer ? String(ctx.viewer._id) : 'anon';
+    const cacheKey = `explore:page1:${viewerKey}:${take}`;
 
     if (!cursor) {
-      const cacheKey = `explore:page1:${take}`;
-      const cached = await redis.get(cacheKey);
+      const cached = await safeRedisGet(cacheKey);
       if (cached) {
-        return JSON.parse(cached);
+        try {
+          return JSON.parse(cached);
+        } catch {
+          // Ignore malformed cache entry
+        }
       }
     }
 
-    let excludeAuthorIds: string[] = [];
+    let excludeAuthorIds: mongoose.Types.ObjectId[] = [];
     if (ctx.viewer) {
       const follows = await Follow.find({ follower: ctx.viewer._id }).lean();
       excludeAuthorIds = [
-        String(ctx.viewer._id),
-        ...follows.map((f) => String(f.following)),
+        new mongoose.Types.ObjectId(String(ctx.viewer._id)),
+        ...follows.map((f) => new mongoose.Types.ObjectId(String(f.following))),
       ];
     }
 
@@ -44,8 +49,8 @@ export const ExploreQueries = {
     if (excludeAuthorIds.length > 0) {
       matchFilter.author = { $nin: excludeAuthorIds };
     }
-    if (cursor) {
-      matchFilter._id = { $lt: cursor };
+    if (cursor && mongoose.Types.ObjectId.isValid(cursor)) {
+      matchFilter._id = { $lt: new mongoose.Types.ObjectId(cursor) };
     }
 
     // Score: likeCount*2 + commentCount + viewCount, then createdAt as tiebreaker
@@ -55,9 +60,9 @@ export const ExploreQueries = {
         $addFields: {
           _score: {
             $add: [
-              { $multiply: ['$likeCount', 2] },
-              '$commentCount',
-              '$viewCount',
+              { $multiply: [{ $ifNull: ['$likeCount', 0] }, 2] },
+              { $ifNull: ['$commentCount', 0] },
+              { $ifNull: ['$viewCount', 0] },
             ],
           },
         },
@@ -79,8 +84,7 @@ export const ExploreQueries = {
     };
 
     if (!cursor) {
-      const cacheKey = `explore:page1:${take}`;
-      await redis.set(cacheKey, JSON.stringify(result), 'EX', EXPLORE_CACHE_TTL);
+      await safeRedisSet(cacheKey, JSON.stringify(result), EXPLORE_CACHE_TTL);
     }
 
     return result;
@@ -92,5 +96,6 @@ export const ExploreQueries = {
  * Call this from the post query resolver to track views.
  */
 export function incrementPostViewCount(postId: string): void {
+  if (!mongoose.Types.ObjectId.isValid(postId)) return;
   Post.findByIdAndUpdate(postId, { $inc: { viewCount: 1 } }).exec().catch(() => {});
 }

@@ -30,7 +30,11 @@ export const LikeMutations = {
     try {
       await Like.create({ user: viewer._id, post: postId });
     } catch (e: any) {
-      if (e.code !== 11000) throw e; // duplicate = already liked, idempotent
+      if (e.code === 11000) {
+        // Already liked — idempotent, do not increment counter or duplicate notification
+        return Post.findById(postId).populate('author').lean<IPost>() as Promise<IPost>;
+      }
+      throw e;
     }
 
     await Post.findByIdAndUpdate(postId, { $inc: { likeCount: 1 } });
@@ -69,7 +73,15 @@ export const LikeMutations = {
 
     const deleted = await Like.findOneAndDelete({ user: viewer._id, post: postId });
     if (deleted) {
-      await Post.findByIdAndUpdate(postId, { $inc: { likeCount: -1 } });
+      await Post.findByIdAndUpdate(postId, [
+        {
+          $set: {
+            likeCount: {
+              $max: [0, { $subtract: [{ $ifNull: ['$likeCount', 0] }, 1] }],
+            },
+          },
+        },
+      ]);
     }
 
     return Post.findById(postId).populate('author').lean<IPost>() as Promise<IPost>;
