@@ -108,13 +108,13 @@ const resolvers = {
     ...NotificationSubscriptions,
 
     postAdded: {
-      subscribe: () => pubsub.asyncIterator([EVENTS.POST_ADDED]),
+      subscribe: () => pubsub.asyncIterableIterator([EVENTS.POST_ADDED]),
     },
 
     newMessage: {
       subscribe: withFilter(
         (_: unknown, { conversationId }: { conversationId: string }) =>
-          pubsub.asyncIterator([`NEW_MESSAGE:${conversationId}`]),
+          pubsub.asyncIterableIterator([`NEW_MESSAGE:${conversationId}`]),
         async (payload: any, variables: { conversationId: string }, context: Context) => {
           if (!context.viewer) return false;
 
@@ -131,7 +131,7 @@ const resolvers = {
 
     newStory: {
       subscribe: withFilter(
-        () => pubsub.asyncIterator([EVENTS.NEW_STORY]),
+        () => pubsub.asyncIterableIterator([EVENTS.NEW_STORY]),
         async (payload: any, _variables: unknown, context: Context) => {
           if (!context.viewer) return false;
 

@@ -67,7 +67,7 @@ export const NotificationMutations = {
 export const NotificationSubscriptions = {
   notificationReceived: {
     subscribe: withFilter(
-      () => pubsub.asyncIterator([EVENTS.NOTIFICATION_RECEIVED]),
+      () => pubsub.asyncIterableIterator([EVENTS.NOTIFICATION_RECEIVED]),
       (
         payload: { notificationReceived: INotification } | undefined,
         _args: unknown,

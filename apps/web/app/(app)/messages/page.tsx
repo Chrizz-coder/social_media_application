@@ -83,7 +83,7 @@ function ChatPanel({ conversationId, viewer, participants }: { conversationId: s
 
   useEffect(() => {
     if (conversationId) markRead({ variables: { conversationId } });
-  }, [conversationId]);
+  }, [conversationId, markRead]);
 
   useEffect(() => {
     if (!conversationId) return;

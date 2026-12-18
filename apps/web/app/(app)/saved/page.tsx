@@ -87,7 +87,7 @@ export default function SavedPage() {
               </div>
               <p className="text-xl font-bold" style={{ color: "var(--color-text-primary)" }}>Save</p>
               <p className="text-sm text-center max-w-xs" style={{ color: "var(--color-text-secondary)" }}>
-                Save photos and videos that you want to see again. No one is notified, and only you can see what you've saved.
+                Save photos and videos that you want to see again. No one is notified, and only you can see what you&apos;ve saved.
               </p>
             </div>
           ) : (

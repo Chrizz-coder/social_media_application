@@ -6,7 +6,4 @@ export const EVENTS = {
   NEW_STORY: 'NEW_STORY',
 } as const;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const pubsub = new PubSub() as InstanceType<typeof PubSub> & {
-  asyncIterator<T>(triggers: string | string[]): AsyncIterator<T>;
-};
+export const pubsub = new PubSub();

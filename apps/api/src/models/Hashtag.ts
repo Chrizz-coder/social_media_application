@@ -10,7 +10,6 @@ const HashtagSchema = new Schema(
   { timestamps: true }
 );
 
-HashtagSchema.index({ name: 1 }, { unique: true });
 HashtagSchema.index({ postCount: -1 });
 
 export const Hashtag = mongoose.model('Hashtag', HashtagSchema);
