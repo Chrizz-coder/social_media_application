@@ -1,4 +1,5 @@
 import NextAuth from "next-auth";
+import { after } from "next/server";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import { connectDB } from "@/lib/db";
@@ -94,10 +95,15 @@ export const {
         token.sub   = (dbUser._id as { toString(): string }).toString();
         token.email = email;
 
-        // Fire-and-forget Neo4j sync — must never block or fail authentication.
-        upsertUserNode(token.sub, dbUser.username).catch((err) =>
-          console.error("[auth] Neo4j sync failed (non-fatal):", err)
-        );
+        // Keep the serverless invocation alive for graph sync after sign-in.
+        const id = token.sub;
+        after(async () => {
+          try {
+            await upsertUserNode(id, dbUser.username);
+          } catch {
+            console.warn("[auth] Neo4j user sync failed. Check graph configuration and connectivity.");
+          }
+        });
       }
       return token;
     },

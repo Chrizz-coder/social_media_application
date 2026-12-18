@@ -7,7 +7,7 @@ import neo4j from 'neo4j-driver';
  * Stores only `id` and `username` — MongoDB remains the source of truth
  * for all user profile data.
  *
- * This function is called fire-and-forget from auth.ts after a successful
+ * This function is scheduled with after() in auth.ts after a successful
  * MongoDB upsert. It must never throw into the authentication flow.
  *
  * A new driver is created per call because Next.js server components do
@@ -24,7 +24,11 @@ export async function upsertUserNode(id: string, username: string): Promise<void
     return;
   }
 
-  const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
+  const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD), {
+    connectionTimeout: 4000,
+    connectionAcquisitionTimeout: 5000,
+    maxTransactionRetryTime: 0,
+  });
   const session = driver.session();
   try {
     await session.executeWrite((tx) =>
@@ -38,8 +42,7 @@ export async function upsertUserNode(id: string, username: string): Promise<void
       )
     );
   } finally {
-    await session.close();
-    await driver.close();
+    try { await session.close(); } finally { await driver.close(); }
   }
 }
 

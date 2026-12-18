@@ -47,7 +47,9 @@ export const FollowMutations = {
 
     try {
       await Follow.create({ follower: viewer._id, following: target._id });
-      await createFollowRelation(String(viewer._id), String(target._id));
+      await createFollowRelation(
+        String(viewer._id), String(target._id), viewer.username, target.username,
+      );
     } catch (e: any) {
       if (e.code === 11000) {
         // Already following — idempotent, return target as-is

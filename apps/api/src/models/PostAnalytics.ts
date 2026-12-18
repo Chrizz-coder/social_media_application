@@ -21,6 +21,5 @@ const PostAnalyticsSchema = new Schema(
   { timestamps: true }
 );
 
-PostAnalyticsSchema.index({ post: 1 }, { unique: true });
 
 export const PostAnalytics = mongoose.model('PostAnalytics', PostAnalyticsSchema);

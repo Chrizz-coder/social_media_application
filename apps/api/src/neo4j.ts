@@ -1,17 +1,6 @@
 import neo4j, { Driver } from 'neo4j-driver';
 
-/**
- * Lazy Neo4j driver singleton.
- *
- * - Created on the first call to getDriver() — never at module load time.
- * - Reused on every subsequent call — never one driver per request.
- * - Sessions must be created per-operation and closed inside finally blocks.
- * - Call getDriver().close() only during application shutdown or seed scripts.
- *
- * The application will NOT crash if NEO4J_* env vars are missing.
- * Callers (neo4jUserService, neo4jFollowService) already wrap calls in
- * try/catch and treat Neo4j failures as non-fatal.
- */
+// One lazy driver per API process. Each operation owns its session.
 let _driver: Driver | null = null;
 
 export function getDriver(): Driver {
@@ -28,13 +17,11 @@ export function getDriver(): Driver {
     );
   }
 
-  _driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
-
-  _driver
-    .verifyConnectivity()
-    .then(() => console.log('✅ [neo4j] Connection established'))
-    .catch((err) => console.error('❌ [neo4j] Connectivity check failed:', err));
+  _driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD), {
+    connectionTimeout: 4000,
+    connectionAcquisitionTimeout: 5000,
+    maxTransactionRetryTime: 0,
+  });
 
   return _driver;
 }
-
