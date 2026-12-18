@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { GraphQLError } from 'graphql';
 import { Post } from '../../models/Post';
 import { PostAnalytics } from '../../models/PostAnalytics';
@@ -74,11 +75,13 @@ export const PostAnalyticsResolvers = {
   },
 
   async likeCount(parent: any): Promise<number> {
+    if (parent._post) return parent._post.likeCount ?? 0;
     const post = await Post.findById(parent.post).lean<IPost>();
     return post?.likeCount ?? 0;
   },
 
   async commentCount(parent: any): Promise<number> {
+    if (parent._post) return parent._post.commentCount ?? 0;
     const post = await Post.findById(parent.post).lean<IPost>();
     return post?.commentCount ?? 0;
   },
@@ -87,7 +90,7 @@ export const PostAnalyticsResolvers = {
     const impressions = parent.impressions ?? 0;
     if (impressions === 0) return 0;
 
-    const post = await Post.findById(parent.post).lean<IPost>();
+    const post = parent._post ?? (await Post.findById(parent.post).lean<IPost>());
     const likes = post?.likeCount ?? 0;
     const comments = post?.commentCount ?? 0;
 
@@ -117,6 +120,7 @@ export const PostAnalyticsResolvers = {
 };
 
 export function incrementPostImpressions(postId: string): void {
+  if (!mongoose.Types.ObjectId.isValid(postId)) return;
   PostAnalytics.findOneAndUpdate(
     { post: postId },
     { $inc: { impressions: 1 } },

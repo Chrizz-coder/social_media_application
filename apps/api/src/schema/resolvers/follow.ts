@@ -47,9 +47,6 @@ export const FollowMutations = {
 
     try {
       await Follow.create({ follower: viewer._id, following: target._id });
-      await createFollowRelation(
-        String(viewer._id), String(target._id), viewer.username, target.username,
-      );
     } catch (e: any) {
       if (e.code === 11000) {
         // Already following — idempotent, return target as-is
@@ -58,8 +55,18 @@ export const FollowMutations = {
       throw e;
     }
 
-    await User.findByIdAndUpdate(target._id, { $inc: { followerCount: 1 } });
-    await User.findByIdAndUpdate(viewer._id, { $inc: { followingCount: 1 } });
+    // Best-effort Neo4j graph sync; never blocks MongoDB counters or notifications
+    await createFollowRelation(
+      String(viewer._id),
+      String(target._id),
+      viewer.username,
+      target.username,
+    );
+
+    await Promise.all([
+      User.findByIdAndUpdate(target._id, { $inc: { followerCount: 1 } }),
+      User.findByIdAndUpdate(viewer._id, { $inc: { followingCount: 1 } }),
+    ]);
 
     const notif = await Notification.create({
       recipient: target._id,
@@ -98,10 +105,26 @@ export const FollowMutations = {
 
     if (deleted) {
       await deleteFollowRelation(String(viewer._id), String(target._id));
-      await User.findByIdAndUpdate(target._id, { $inc: { followerCount: -1 } });
-      await User.findByIdAndUpdate(viewer._id, {
-        $inc: { followingCount: -1 },
-      });
+      await Promise.all([
+        User.findByIdAndUpdate(target._id, [
+          {
+            $set: {
+              followerCount: {
+                $max: [0, { $subtract: [{ $ifNull: ["$followerCount", 0] }, 1] }],
+              },
+            },
+          },
+        ]),
+        User.findByIdAndUpdate(viewer._id, [
+          {
+            $set: {
+              followingCount: {
+                $max: [0, { $subtract: [{ $ifNull: ["$followingCount", 0] }, 1] }],
+              },
+            },
+          },
+        ]),
+      ]);
     }
 
     return User.findById(target._id).lean<IUser>() as Promise<IUser>;
@@ -132,9 +155,10 @@ export const FollowQueries = {
     const hasNextPage = docs.length > take;
     const edges_raw = hasNextPage ? docs.slice(0, take) : docs;
     const followerIds = edges_raw.map((d) => String(d.follower));
-    const users = await User.find({ _id: { $in: followerIds } }).lean<
-      IUser[]
-    >();
+    const users = await User.find({
+      _id: { $in: followerIds },
+      username: { $exists: true, $nin: [null, ""] },
+    }).lean<IUser[]>();
     const uMap = new Map(users.map((u) => [String(u._id), u]));
     const edges = followerIds
       .map((id) => uMap.get(id))
@@ -175,9 +199,10 @@ export const FollowQueries = {
     const hasNextPage = docs.length > take;
     const edges_raw = hasNextPage ? docs.slice(0, take) : docs;
     const followingIds = edges_raw.map((d) => String(d.following));
-    const users = await User.find({ _id: { $in: followingIds } }).lean<
-      IUser[]
-    >();
+    const users = await User.find({
+      _id: { $in: followingIds },
+      username: { $exists: true, $nin: [null, ""] },
+    }).lean<IUser[]>();
     const uMap = new Map(users.map((u) => [String(u._id), u]));
     const edges = followingIds
       .map((id) => uMap.get(id))

@@ -11,25 +11,30 @@ export const SearchQueries = {
     _: unknown,
     { query, limit }: { query: string; limit?: number | null }
   ) {
-    const take = Math.min(limit ?? 10, 20);
-    if (!query.trim()) return { users: [], posts: [] };
+    const take = Math.min(Math.max(limit ?? 10, 1), 20);
+    const trimmed = query.trim();
+    if (!trimmed) return { users: [], posts: [] };
 
-    const escaped = escapeRegExp(query.trim());
+    const escaped = escapeRegExp(trimmed);
     const userRegex = new RegExp(escaped, 'i');
 
     const [users, posts] = await Promise.all([
       User.find({
+        username: { $exists: true, $nin: [null, ''] },
         $or: [
           { username: { $regex: userRegex } },
-          { displayName: { $regex: userRegex } }
-        ]
+          { displayName: { $regex: userRegex } },
+        ],
       })
         .sort({ username: 1 })
         .limit(take)
         .lean<IUser[]>(),
 
       Post.find(
-        { $text: { $search: query } },
+        {
+          isArchived: { $ne: true },
+          $text: { $search: trimmed },
+        },
         { score: { $meta: 'textScore' } }
       )
         .sort({ score: { $meta: 'textScore' } })

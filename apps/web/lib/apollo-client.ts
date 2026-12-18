@@ -9,7 +9,12 @@ import { createClient } from "graphql-ws";
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/graphql";
 const WS_URL = API_URL.replace(/^https?/, (p) => (p === "https" ? "wss" : "ws"));
 
-export function makeApolloClient(token: string | null) {
+export interface ApolloBundle {
+  client: ApolloClient;
+  dispose: () => void;
+}
+
+export function makeApolloClient(token: string | null): ApolloBundle {
   const httpLink = createHttpLink({ uri: API_URL });
 
   const authLink = setContext((_, { headers }) => ({
@@ -19,26 +24,35 @@ export function makeApolloClient(token: string | null) {
     },
   }));
 
-  // WebSocket link — only instantiated client-side
-  const wsLink = new GraphQLWsLink(
-    createClient({
+  const httpChain = from([authLink, httpLink]);
+
+  let wsClient: ReturnType<typeof createClient> | null = null;
+  let link = httpChain;
+
+  // WebSocket link — only instantiated client-side with bounded auto-reconnect
+  if (typeof window !== "undefined") {
+    wsClient = createClient({
       url: WS_URL,
+      lazy: true,
+      retryAttempts: 5,
+      shouldRetry: () => true,
       connectionParams: token ? { authorization: `Bearer ${token}` } : undefined,
-    })
-  );
+    });
 
-  // Route subscriptions → WS, everything else → HTTP
-  const splitLink = split(
-    ({ query }) => {
-      const def = getMainDefinition(query);
-      return def.kind === "OperationDefinition" && def.operation === "subscription";
-    },
-    wsLink,
-    from([authLink, httpLink])
-  );
+    const wsLink = new GraphQLWsLink(wsClient);
 
-  return new ApolloClient({
-    link: splitLink,
+    link = split(
+      ({ query }) => {
+        const def = getMainDefinition(query);
+        return def.kind === "OperationDefinition" && def.operation === "subscription";
+      },
+      wsLink,
+      httpChain
+    );
+  }
+
+  const client = new ApolloClient({
+    link,
     cache: new InMemoryCache({
       typePolicies: {
         Query: {
@@ -64,6 +78,16 @@ export function makeApolloClient(token: string | null) {
       watchQuery: { fetchPolicy: "cache-and-network" },
     },
   });
+
+  return {
+    client,
+    dispose: () => {
+      client.stop();
+      if (wsClient) {
+        void wsClient.dispose();
+      }
+    },
+  };
 }
 
 /** Generic cursor-pagination merge for Connection types */

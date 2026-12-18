@@ -4,7 +4,7 @@ interface VerifiedBadgeProps {
   size?: "sm" | "md";
 }
 
-const sizeMap = { sm: 12, md: 16 };
+const sizeMap = { sm: 14, md: 16 };
 
 export function VerifiedBadge({ size = "md" }: VerifiedBadgeProps) {
   const px = sizeMap[size];
@@ -17,11 +17,11 @@ export function VerifiedBadge({ size = "md" }: VerifiedBadgeProps) {
         fill="none"
         aria-label="Verified"
       >
-        <circle cx="12" cy="12" r="12" fill="#0095F6" />
+        <circle cx="12" cy="12" r="12" fill="var(--color-brand)" />
         <path
           d="M7 12.5l3.5 3.5 6.5-7"
           stroke="#fff"
-          strokeWidth="2"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />

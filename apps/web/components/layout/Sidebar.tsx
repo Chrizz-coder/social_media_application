@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import {
-  House, Compass, Film, MessageCircle, Heart,
+  House, Compass, Film, MessageCircle, Bell,
   PlusSquare, Bookmark, BarChart2, User,
-  MoreHorizontal, Settings, LogOut,
+  MoreHorizontal, Settings, LogOut, Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/common/Avatar";
+import { ThemeToggle } from "@/components/common/ThemeProvider";
 import { useQuery } from "@apollo/client/react";
 import { GET_NOTIFICATIONS, GET_CONVERSATIONS } from "@/lib/gql/queries";
 import { useState } from "react";
@@ -17,247 +18,252 @@ import { useState } from "react";
 const navItems = [
   { href: "/feed",          icon: House,          label: "Home" },
   { href: "/explore",       icon: Compass,        label: "Explore" },
+  { href: "/search",        icon: Search,         label: "Search" },
   { href: "/reels",         icon: Film,           label: "Reels" },
   { href: "/messages",      icon: MessageCircle,  label: "Messages", isMessage: true },
-  { href: "/notifications", icon: Heart,          label: "Notifications", isNotif: true },
+  { href: "/notifications", icon: Bell,           label: "Notifications", isNotif: true },
   { href: "/saved",         icon: Bookmark,       label: "Saved" },
   { href: "/analytics",     icon: BarChart2,      label: "Analytics" },
-  { href: "/compose",       icon: PlusSquare,     label: "Create" },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const user = session?.user as any;
+  const user = session?.user as { _id?: string; username?: string; name?: string; image?: string } | undefined;
   const [moreOpen, setMoreOpen] = useState(false);
 
-  const { data: notifData } = useQuery(GET_NOTIFICATIONS, {
+  const { data: notifData } = useQuery<any>(GET_NOTIFICATIONS, {
     variables: { limit: 1 },
     skip: !user,
     pollInterval: 30_000,
   });
-  const unread = (notifData as any)?.notifications?.unreadCount ?? 0;
+  const unread = notifData?.notifications?.unreadCount ?? 0;
 
-  const { data: convData } = useQuery(GET_CONVERSATIONS, {
+  const { data: convData } = useQuery<any>(GET_CONVERSATIONS, {
     skip: !user,
     pollInterval: 30_000,
   });
-  const unreadMessages = (convData as any)?.conversations?.reduce((acc: number, c: any) => acc + (c.unreadCount || 0), 0) ?? 0;
+  const unreadMessages =
+    convData?.conversations?.reduce((acc: number, c: any) => acc + (c.unreadCount || 0), 0) ?? 0;
 
-  const username = user?.username ?? user?._id ?? "me";
+  const profileHref = user?.username ? `/profile/${user.username}` : "/settings/profile";
 
   return (
     <aside
-      className="sticky top-0 flex h-screen flex-col border-r bg-background"
-      style={{ borderColor: "var(--color-border)", width: 240 }}
+      className="sticky top-0 flex h-screen flex-col border-r border-border bg-card/60 backdrop-blur-sm"
+      style={{ width: 252 }}
     >
-      {/* Logo */}
-      <div className="px-6 py-8">
-        <Link href="/feed" className="block">
-          <span
-            className="text-2xl font-bold tracking-tight select-none"
-            style={{
-              background: "var(--color-brand-gradient)",
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent",
-              backgroundClip: "text",
-            }}
+      {/* Brand mark */}
+      <div className="px-5 pt-6 pb-5">
+        <Link href="/feed" className="inline-flex items-center gap-2.5 group">
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-white transition-transform group-hover:scale-105"
+            style={{ background: "var(--color-brand-gradient)" }}
           >
-            SocialApp
-          </span>
+            S
+          </div>
+          <span className="text-lg font-bold tracking-tight text-foreground">Social</span>
         </Link>
       </div>
 
-      {/* Nav */}
-      <nav className="flex flex-col gap-0.5 px-3 flex-1 overflow-y-auto no-scrollbar">
+      {/* Primary navigation */}
+      <nav aria-label="Primary" className="flex flex-col gap-0.5 px-3 flex-1 overflow-y-auto no-scrollbar">
         {navItems.map(({ href, icon: Icon, label, isNotif, isMessage }) => {
           const active = pathname === href || pathname.startsWith(href + "/");
+          const badge = isNotif ? unread : isMessage ? unreadMessages : 0;
           return (
             <Link
               key={href}
               href={href}
               className={cn(
-                "group flex items-center gap-4 rounded-xl px-3 py-3 text-sm transition-all duration-150 hover:bg-secondary",
-                active ? "font-bold" : "font-normal"
+                "group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm transition-all duration-150",
+                active
+                  ? "bg-accent text-accent-foreground font-semibold"
+                  : "text-[var(--color-text-secondary)] hover:bg-secondary hover:text-foreground font-medium"
               )}
-              style={{ color: "var(--color-text-primary)" }}
             >
-              <span className="relative">
+              <span className="flex items-center gap-3.5">
                 <Icon
-                  size={24}
-                  strokeWidth={active ? 2.5 : 1.75}
-                  className="transition-transform duration-100 group-hover:scale-105"
+                  size={20}
+                  strokeWidth={active ? 2.25 : 1.75}
+                  className="transition-transform duration-150 group-hover:scale-105"
                 />
-                {isNotif && unread > 0 && (
-                  <span
-                    className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                    style={{ background: "var(--color-danger)" }}
-                  >
-                    {unread > 9 ? "9+" : unread}
-                  </span>
-                )}
-                {isMessage && unreadMessages > 0 && (
-                  <span
-                    className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                    style={{ background: "var(--color-danger)" }}
-                  >
-                    {unreadMessages > 9 ? "9+" : unreadMessages}
-                  </span>
-                )}
+                <span>{label}</span>
               </span>
-              <span>{label}</span>
+              {badge > 0 && (
+                <span
+                  className="inline-flex min-w-5 h-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold text-white tabular-nums"
+                  style={{ background: "var(--color-danger)" }}
+                >
+                  {badge > 99 ? "99+" : badge}
+                </span>
+              )}
             </Link>
           );
         })}
 
-        {/* Profile link */}
         {user && (
           <Link
-            href={`/profile/${username}`}
+            href={profileHref}
             className={cn(
-              "group flex items-center gap-4 rounded-xl px-3 py-3 text-sm transition-all hover:bg-secondary",
-              pathname.startsWith(`/profile/${username}`) ? "font-bold" : "font-normal"
+              "group flex items-center gap-3.5 rounded-xl px-3 py-2.5 text-sm transition-all duration-150",
+              pathname.startsWith("/profile/")
+                ? "bg-accent text-accent-foreground font-semibold"
+                : "text-[var(--color-text-secondary)] hover:bg-secondary hover:text-foreground font-medium"
             )}
-            style={{ color: "var(--color-text-primary)" }}
           >
-            <User
-              size={24}
-              strokeWidth={pathname.startsWith(`/profile/${username}`) ? 2.5 : 1.75}
-              className="transition-transform group-hover:scale-105"
-            />
+            <User size={20} strokeWidth={pathname.startsWith("/profile/") ? 2.25 : 1.75} />
             <span>Profile</span>
           </Link>
         )}
+
+        <div className="pt-3 mt-1">
+          <Link
+            href="/compose"
+            className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 active:scale-[0.99]"
+            style={{ background: "var(--color-interactive)" }}
+          >
+            <PlusSquare size={18} strokeWidth={2} />
+            New post
+          </Link>
+        </div>
       </nav>
 
-      {/* More menu */}
-      <div className="px-3 pb-4 relative">
+      {/* Bottom utilities */}
+      <div className="px-3 pb-4 pt-2 border-t border-border/70 relative space-y-1">
+        <ThemeToggle />
+
         {moreOpen && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
-            <div
-              className="absolute bottom-full left-3 mb-2 w-56 rounded-2xl shadow-xl border overflow-hidden z-50"
-              style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}
-            >
+            <div className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl border border-border bg-card shadow-lg overflow-hidden z-50">
               <Link
                 href="/settings/profile"
                 onClick={() => setMoreOpen(false)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-secondary transition-colors"
-                style={{ color: "var(--color-text-primary)" }}
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-sm font-medium text-foreground hover:bg-secondary transition-colors"
               >
-                <Settings size={18} /> Settings
+                <Settings size={17} /> Edit profile
               </Link>
               <Link
                 href="/saved"
                 onClick={() => setMoreOpen(false)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-secondary transition-colors"
-                style={{ color: "var(--color-text-primary)" }}
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-sm font-medium text-foreground hover:bg-secondary transition-colors"
               >
-                <Bookmark size={18} /> Saved
+                <Bookmark size={17} /> Saved posts
               </Link>
-              <div style={{ height: 1, background: "var(--color-border)" }} />
+              <div className="h-px bg-border" />
               <button
-                className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-secondary transition-colors"
+                type="button"
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-sm font-medium hover:bg-secondary transition-colors"
                 style={{ color: "var(--color-danger)" }}
                 onClick={() => signOut({ callbackUrl: "/login" })}
               >
-                <LogOut size={18} /> Log out
+                <LogOut size={17} /> Sign out
               </button>
             </div>
           </>
         )}
 
         <button
+          type="button"
           onClick={() => setMoreOpen((v) => !v)}
-          className="flex w-full items-center gap-4 rounded-xl px-3 py-3 text-sm font-normal hover:bg-secondary transition-colors"
-          style={{ color: "var(--color-text-primary)" }}
+          className="flex w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-secondary hover:text-foreground transition-colors"
         >
-          <MoreHorizontal size={24} strokeWidth={1.75} />
+          <MoreHorizontal size={20} strokeWidth={1.75} />
           <span>More</span>
         </button>
 
-        {/* User mini-profile */}
         {user && (
-          <div className="mt-1 flex items-center gap-3 rounded-xl px-3 py-2">
+          <Link
+            href={profileHref}
+            className="mt-1 flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-secondary transition-colors"
+          >
             <Avatar src={user.image} alt={user.name ?? "User"} size={32} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold" style={{ color: "var(--color-text-primary)" }}>
-                {user.username ?? user.name}
+              <p className="truncate text-sm font-semibold text-foreground">
+                {user.name ?? user.username ?? "Member"}
               </p>
-              <p className="truncate text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                @{user.username ?? user.name}
+              <p className="truncate text-xs text-muted-foreground">
+                {user.username ? `@${user.username}` : "View profile"}
               </p>
             </div>
-          </div>
+          </Link>
         )}
       </div>
     </aside>
   );
 }
 
-/* ── Tablet icon-only sidebar (72px wide) ───────────────────────────────── */
+/* Tablet icon-only sidebar (72px wide) */
 export function SidebarCompact() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const user = session?.user as any;
+  const user = session?.user as { _id?: string; username?: string } | undefined;
 
-  const { data: notifData } = useQuery(GET_NOTIFICATIONS, {
+  const { data: notifData } = useQuery<any>(GET_NOTIFICATIONS, {
     variables: { limit: 1 },
     skip: !user,
     pollInterval: 30_000,
   });
-  const unread = (notifData as any)?.notifications?.unreadCount ?? 0;
-  const username = user?.username ?? user?._id ?? "me";
+  const unread = notifData?.notifications?.unreadCount ?? 0;
 
-  const { data: convData } = useQuery(GET_CONVERSATIONS, {
+  const { data: convData } = useQuery<any>(GET_CONVERSATIONS, {
     skip: !user,
     pollInterval: 30_000,
   });
-  const unreadMessages = (convData as any)?.conversations?.reduce((acc: number, c: any) => acc + (c.unreadCount || 0), 0) ?? 0;
+  const unreadMessages =
+    convData?.conversations?.reduce((acc: number, c: any) => acc + (c.unreadCount || 0), 0) ?? 0;
+
+  const profileHref = user?.username ? `/profile/${user.username}` : "/settings/profile";
 
   const items = [
     ...navItems,
-    { href: `/profile/${username}`, icon: User, label: "Profile" },
+    { href: "/compose", icon: PlusSquare, label: "New post" },
+    ...(user ? [{ href: profileHref, icon: User, label: "Profile" }] : []),
   ];
 
   return (
     <aside
-      className="sticky top-0 flex h-screen flex-col items-center border-r bg-background pt-6 gap-1 overflow-y-auto no-scrollbar"
-      style={{ borderColor: "var(--color-border)", width: 72 }}
+      className="sticky top-0 flex h-screen flex-col items-center border-r border-border bg-card/60 pt-5 pb-4 gap-1 overflow-y-auto no-scrollbar"
+      style={{ width: 72 }}
     >
-      <Link href="/feed" className="mb-4">
-        <span className="text-2xl font-black" style={{ color: "var(--color-brand)" }}>S</span>
+      <Link href="/feed" className="mb-4" aria-label="Home">
+        <div
+          className="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold text-white"
+          style={{ background: "var(--color-brand-gradient)" }}
+        >
+          S
+        </div>
       </Link>
-      {items.map(({ href, icon: Icon, label, isNotif, isMessage }: any) => {
-        const active = pathname === href || pathname.startsWith(href + "/");
-        return (
-          <Link
-            key={href}
-            href={href}
-            title={label}
-            className="relative flex h-12 w-12 items-center justify-center rounded-xl hover:bg-secondary transition-colors"
-            style={{ color: "var(--color-text-primary)" }}
-          >
-            <Icon size={24} strokeWidth={active ? 2.5 : 1.75} />
-            {isNotif && unread > 0 && (
-              <span
-                className="absolute right-1.5 top-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-bold text-white"
-                style={{ background: "var(--color-danger)" }}
-              >
-                {unread > 9 ? "9+" : unread}
-              </span>
-            )}
-            {isMessage && unreadMessages > 0 && (
-              <span
-                className="absolute right-1.5 top-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-bold text-white"
-                style={{ background: "var(--color-danger)" }}
-              >
-                {unreadMessages > 9 ? "9+" : unreadMessages}
-              </span>
-            )}
-          </Link>
-        );
-      })}
+      <div className="flex flex-col items-center gap-1 flex-1">
+        {items.map(({ href, icon: Icon, label, isNotif, isMessage }: any) => {
+          const active = pathname === href || (href.startsWith("/profile/") && pathname.startsWith("/profile/"));
+          const badge = isNotif ? unread : isMessage ? unreadMessages : 0;
+          return (
+            <Link
+              key={href}
+              href={href}
+              title={label}
+              aria-label={label}
+              className={cn(
+                "relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors",
+                active
+                  ? "bg-accent text-accent-foreground"
+                  : "text-[var(--color-text-secondary)] hover:bg-secondary hover:text-foreground"
+              )}
+            >
+              <Icon size={20} strokeWidth={active ? 2.25 : 1.75} />
+              {badge > 0 && (
+                <span
+                  className="absolute right-1.5 top-1.5 flex h-2 w-2 rounded-full"
+                  style={{ background: "var(--color-danger)" }}
+                />
+              )}
+            </Link>
+          );
+        })}
+      </div>
+      <ThemeToggle compact />
     </aside>
   );
 }

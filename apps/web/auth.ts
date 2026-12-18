@@ -92,8 +92,9 @@ export const {
           { new: true, upsert: true, updatePipeline: true }
         );
 
-        token.sub   = (dbUser._id as { toString(): string }).toString();
-        token.email = email;
+        token.sub      = (dbUser._id as { toString(): string }).toString();
+        token.email    = email;
+        token.username = dbUser.username;
 
         // Keep the serverless invocation alive for graph sync after sign-in.
         const id = token.sub;
@@ -110,7 +111,14 @@ export const {
 
     async session({ session, token }) {
       if (session.user && token.sub) {
-        (session.user as typeof session.user & { _id: string })._id = token.sub;
+        const userWithMeta = session.user as typeof session.user & {
+          _id: string;
+          username?: string;
+        };
+        userWithMeta._id = token.sub;
+        if (typeof token.username === "string") {
+          userWithMeta.username = token.username;
+        }
       }
       return session;
     },

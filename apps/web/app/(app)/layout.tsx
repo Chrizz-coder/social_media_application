@@ -5,42 +5,38 @@ import { PageTransition } from "@/components/ui/PageTransition";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen" style={{ background: "var(--color-surface)" }}>
-
-      {/* ── Desktop sidebar (≥1024px): full labels ── */}
-      <div className="hidden lg:block">
+    <div className="flex min-h-screen bg-background text-foreground">
+      {/* Desktop sidebar (≥1024px) */}
+      <div className="hidden lg:block shrink-0">
         <Sidebar />
       </div>
 
-      {/* ── Tablet sidebar (768–1024px): icons only ── */}
-      <div className="hidden md:block lg:hidden">
+      {/* Tablet icon-only sidebar (768–1023px) */}
+      <div className="hidden md:block lg:hidden shrink-0">
         <SidebarCompact />
       </div>
 
-      {/* ── Center column ── */}
-      <main
-        className="flex-1 min-w-0"
-        style={{ borderRight: "1px solid var(--color-border)" }}
-      >
-        {/* Spacer for mobile top header */}
+      {/* Center feed column */}
+      <main className="flex-1 min-w-0 lg:border-r border-border">
+        {/* Mobile top header spacer */}
         <div className="h-14 md:hidden" />
 
-        <div className="mx-auto" style={{ maxWidth: 630 }}>
+        <div className="mx-auto w-full px-0 sm:px-4 md:px-6 py-0 sm:py-3" style={{ maxWidth: 660 }}>
           <PageTransition>
             {children}
           </PageTransition>
         </div>
 
-        {/* Spacer for mobile bottom nav */}
+        {/* Mobile bottom nav spacer */}
         <div className="h-16 pb-safe md:hidden" />
       </main>
 
-      {/* ── Right sidebar (≥1280px only) ── */}
-      <div className="hidden xl:block">
+      {/* Right discovery rail (≥1280px) */}
+      <div className="hidden xl:block shrink-0">
         <RightSidebar />
       </div>
 
-      {/* ── Mobile nav (header + bottom tabs) ── */}
+      {/* Mobile navigation chrome */}
       <MobileNav />
     </div>
   );

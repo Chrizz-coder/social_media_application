@@ -1,5 +1,5 @@
 import { Hashtag } from '../../models/Hashtag';
-import { redis } from '../../redis';
+import { safeRedisGet, safeRedisSet, safeRedisDel } from '../../redis';
 
 const TRENDING_CACHE_KEY = 'trending_hashtags';
 const TRENDING_TTL = 300; // 5 minutes
@@ -32,6 +32,7 @@ export async function upsertHashtags(
     },
   }));
   await Hashtag.bulkWrite(ops);
+  await safeRedisDel(TRENDING_CACHE_KEY);
 }
 
 /**
@@ -49,6 +50,7 @@ export async function decrementHashtags(
     },
   }));
   await Hashtag.bulkWrite(ops);
+  await safeRedisDel(TRENDING_CACHE_KEY);
 }
 
 // ─── Queries ────────────────────────────────────────────────────────────────
@@ -59,25 +61,32 @@ export const HashtagQueries = {
   },
 
   async trendingHashtags(_: unknown, { limit }: { limit?: number | null }) {
-    const take = Math.min(limit ?? 10, 30);
+    const take = Math.min(Math.max(limit ?? 10, 1), 30);
 
-    const cached = await redis.get(TRENDING_CACHE_KEY);
+    const cached = await safeRedisGet(TRENDING_CACHE_KEY);
     if (cached) {
-      const parsed = JSON.parse(cached);
-      return parsed.slice(0, take);
+      try {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed.slice(0, take);
+      } catch {
+        // Ignore malformed cache entry
+      }
     }
 
     const hashtags = await Hashtag.aggregate([
       {
         $addFields: {
-          totalCount: { $add: ['$postCount', '$reelCount'] },
+          totalCount: {
+            $add: [{ $ifNull: ['$postCount', 0] }, { $ifNull: ['$reelCount', 0] }],
+          },
         },
       },
+      { $match: { totalCount: { $gt: 0 } } },
       { $sort: { totalCount: -1 } },
-      { $limit: 30 }, // cache more than needed
+      { $limit: 30 },
     ]);
 
-    await redis.set(TRENDING_CACHE_KEY, JSON.stringify(hashtags), 'EX', TRENDING_TTL);
+    await safeRedisSet(TRENDING_CACHE_KEY, JSON.stringify(hashtags), TRENDING_TTL);
 
     return hashtags.slice(0, take);
   },
@@ -86,16 +95,18 @@ export const HashtagQueries = {
     _: unknown,
     { query, limit }: { query: string; limit?: number | null }
   ) {
-    const take = Math.min(limit ?? 8, 30);
+    const take = Math.min(Math.max(limit ?? 8, 1), 30);
     if (!query.trim()) return [];
 
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     return Hashtag.aggregate([
       { $match: { name: { $regex: new RegExp(escaped, 'i') } } },
       {
         $addFields: {
-          totalCount: { $add: ['$postCount', '$reelCount'] },
+          totalCount: {
+            $add: [{ $ifNull: ['$postCount', 0] }, { $ifNull: ['$reelCount', 0] }],
+          },
         },
       },
       { $sort: { totalCount: -1 } },

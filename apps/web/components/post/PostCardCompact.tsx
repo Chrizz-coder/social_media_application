@@ -43,7 +43,7 @@ export function PostCardCompact({ post, span = "normal" }: PostCardCompactProps)
         ) : (
           <div
             className="absolute inset-0 flex items-center justify-center p-3"
-            style={{ background: "linear-gradient(135deg, #833AB4, #E1306C)" }}
+            style={{ background: "var(--color-brand-gradient)" }}
           >
             <p className="text-white text-sm font-medium text-center line-clamp-4">
               {post.content}

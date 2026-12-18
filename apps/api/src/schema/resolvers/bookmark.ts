@@ -169,10 +169,7 @@ export const BookmarkMutations = {
 export const BookmarkPostFieldResolvers = {
   async bookmarkedByMe(parent: any, _: unknown, ctx: Context): Promise<boolean> {
     if (!ctx.viewer) return false;
-    const exists = await Bookmark.exists({
-      user: ctx.viewer._id,
-      post: parent._id,
-    });
-    return !!exists;
+    const key = `${String(ctx.viewer._id)}:${String(parent._id)}`;
+    return ctx.loaders.bookmarkLoader.load(key);
   },
 };

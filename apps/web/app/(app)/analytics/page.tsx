@@ -137,10 +137,10 @@ export default function AnalyticsPage() {
 
             {/* Metric cards */}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <StatCard label="Impressions"  value={analytics.impressions.toLocaleString()}      icon={Eye}            color="var(--color-interactive)" />
-              <StatCard label="Reach"         value={analytics.reach.toLocaleString()}             icon={Users}          color="var(--color-brand)" />
-              <StatCard label="Saves"         value={analytics.saves.toLocaleString()}             icon={Bookmark}       color="#833AB4" />
-              <StatCard label="Engagement"    value={`${(analytics.engagementRate * 100).toFixed(1)}%`} icon={TrendingUp} color="#f09433" />
+              <StatCard label="Impressions"  value={analytics.impressions.toLocaleString()}       icon={Eye}        color="var(--color-interactive)" />
+              <StatCard label="Reach"        value={analytics.reach.toLocaleString()}             icon={Users}      color="var(--color-brand)" />
+              <StatCard label="Saves"        value={analytics.saves.toLocaleString()}             icon={Bookmark}   color="var(--color-text-primary)" />
+              <StatCard label="Engagement"   value={`${analytics.engagementRate.toFixed(1)}%`}    icon={TrendingUp} color="var(--color-interactive)" />
             </div>
 
             <div className="grid grid-cols-2 gap-3">

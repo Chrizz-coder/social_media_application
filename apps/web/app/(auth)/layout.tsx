@@ -13,7 +13,10 @@ export default async function AuthLayout({
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950 p-4">
+    <div
+      className="min-h-screen flex flex-col"
+      style={{ background: "var(--color-surface)", color: "var(--color-text-primary)" }}
+    >
       {children}
     </div>
   );

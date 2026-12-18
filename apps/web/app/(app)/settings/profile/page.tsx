@@ -1,26 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { UPDATE_PROFILE } from "@/lib/gql/mutations";
 import { GET_USER } from "@/lib/gql/queries";
 import { Avatar } from "@/components/common/Avatar";
-import { Loader2, ArrowLeft } from "lucide-react";
+import { useTheme } from "@/components/common/ThemeProvider";
+import { Loader2, ArrowLeft, Sun, Moon, Check } from "lucide-react";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 
 export default function EditProfilePage() {
   const router = useRouter();
+  const { theme, setTheme } = useTheme();
   const { data: session, update: updateSession } = useSession();
-  const viewer = session?.user as any;
-  const username = viewer?.username ?? viewer?.name;
+  const viewer = session?.user as { username?: string; name?: string } | undefined;
+  const username = viewer?.username;
 
-  const { data, loading: userLoading } = useQuery(GET_USER, {
+  const { data, loading: userLoading } = useQuery<any>(GET_USER, {
     variables: { username },
     skip: !username,
   });
-  const user = (data as any)?.user;
+  const user = data?.user;
 
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
@@ -28,156 +31,192 @@ export default function EditProfilePage() {
   const [initialized, setInitialized] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null);
 
-  // Populate fields once user loads
-  if (user && !initialized) {
-    setDisplayName(user.displayName ?? "");
-    setBio(user.bio ?? "");
-    setAvatarUrl(user.avatarUrl ?? "");
-    setInitialized(true);
-  }
+  useEffect(() => {
+    if (user && !initialized) {
+      setDisplayName(user.displayName ?? "");
+      setBio(user.bio ?? "");
+      setAvatarUrl(user.avatarUrl ?? "");
+      setInitialized(true);
+    }
+  }, [user, initialized]);
 
   const [updateProfile, { loading }] = useMutation(UPDATE_PROFILE, {
     onCompleted: async () => {
       await updateSession();
-      setToast({ type: "success", msg: "Profile updated!" });
-      setTimeout(() => { setToast(null); router.push(`/profile/${username}`); }, 1500);
+      setToast({ type: "success", msg: "Profile updated." });
+      setTimeout(() => {
+        setToast(null);
+        if (username) router.push(`/profile/${username}`);
+      }, 1200);
     },
     onError: (e) => setToast({ type: "error", msg: e.message }),
   });
 
-  const submit = () => {
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
     const input: Record<string, string> = {};
     if (displayName.trim()) input.displayName = displayName.trim();
-    if (bio.trim() !== undefined) input.bio = bio.trim();
-    if (avatarUrl.trim()) input.avatarUrl = avatarUrl.trim();
+    input.bio = bio.trim();
+    input.avatarUrl = avatarUrl.trim();
     updateProfile({ variables: { input } });
-  };
-
-  const inputStyle = {
-    background: "var(--color-surface-elevated)",
-    borderColor: "var(--color-border)",
-    color: "var(--color-text-primary)",
   };
 
   if (userLoading) {
     return (
       <div className="flex justify-center py-20">
-        <Loader2 size={28} className="animate-spin" style={{ color: "var(--color-text-secondary)" }} />
+        <Loader2 size={24} className="animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   return (
-    <div>
-      <header
-        className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b backdrop-blur-md"
-        style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}
-      >
-        <Link href={`/profile/${username}`}>
-          <ArrowLeft size={20} style={{ color: "var(--color-text-primary)" }} />
-        </Link>
-        <h1 className="text-base font-bold" style={{ color: "var(--color-text-primary)" }}>Edit Profile</h1>
-        <button
-          onClick={submit}
-          disabled={loading}
-          className="text-sm font-semibold disabled:opacity-50 flex items-center gap-1.5"
-          style={{ color: "var(--color-interactive)" }}
+    <div className="space-y-4">
+      <header className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b sm:border-x sm:rounded-b-2xl border-border bg-card/85 backdrop-blur-md">
+        <Link
+          href={username ? `/profile/${username}` : "/feed"}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-secondary transition-colors text-foreground"
+          aria-label="Back"
         >
-          {loading && <Loader2 size={13} className="animate-spin" />}
-          Done
-        </button>
+          <ArrowLeft size={19} />
+        </Link>
+        <h1 className="text-base font-bold tracking-tight text-foreground">Settings</h1>
+        <div className="w-9" />
       </header>
 
-      <div className="max-w-lg mx-auto px-4 py-6 space-y-6">
-        {/* Avatar preview */}
-        <div className="flex flex-col items-center gap-3">
-          <Avatar src={avatarUrl || user?.avatarUrl} alt={displayName || "Preview"} size={86} />
-          <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>Profile photo</span>
-        </div>
-
-        {/* Avatar URL */}
-        <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--color-text-secondary)" }}>
-            Avatar URL
-          </label>
-          <input
-            type="url"
-            value={avatarUrl}
-            onChange={e => setAvatarUrl(e.target.value)}
-            placeholder="https://example.com/avatar.jpg"
-            className="w-full rounded-xl px-3 py-2.5 text-sm border focus:outline-none"
-            style={inputStyle}
-          />
-        </div>
-
-        {/* Display name */}
-        <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--color-text-secondary)" }}>
-            Display name
-          </label>
-          <input
-            type="text"
-            value={displayName}
-            onChange={e => setDisplayName(e.target.value)}
-            maxLength={50}
-            placeholder="Your name"
-            className="w-full rounded-xl px-3 py-2.5 text-sm border focus:outline-none"
-            style={inputStyle}
-          />
-        </div>
-
-        {/* Bio */}
-        <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--color-text-secondary)" }}>
-            Bio
-          </label>
-          <textarea
-            value={bio}
-            onChange={e => setBio(e.target.value.slice(0, 150))}
-            rows={3}
-            placeholder="Tell people about yourself…"
-            className="w-full rounded-xl px-3 py-2.5 text-sm border resize-none focus:outline-none"
-            style={inputStyle}
-          />
-          <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>{bio.length}/150</span>
-        </div>
-
-        {/* Username (read-only) */}
-        <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--color-text-secondary)" }}>
-            Username
-          </label>
-          <div
-            className="w-full rounded-xl px-3 py-2.5 text-sm border"
-            style={{ ...inputStyle, opacity: 0.6 }}
-          >
-            @{username}
+      <div className="px-4 sm:px-0 space-y-5">
+        {/* Appearance card */}
+        <section className="rounded-2xl border border-border bg-card p-5 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Appearance</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Choose how Social looks on this device.
+            </p>
           </div>
-          <p className="text-xs mt-1" style={{ color: "var(--color-text-secondary)" }}>Username cannot be changed.</p>
-        </div>
-
-        {/* Toast */}
-        {toast && (
-          <div
-            className="rounded-xl px-4 py-3 text-sm text-center font-semibold"
-            style={{
-              background: toast.type === "success" ? "rgba(0,149,246,0.12)" : "rgba(237,73,86,0.12)",
-              color: toast.type === "success" ? "var(--color-interactive)" : "var(--color-danger)",
-            }}
-          >
-            {toast.msg}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setTheme("light")}
+              className={cn(
+                "flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium transition-colors",
+                theme === "light"
+                  ? "border-[var(--color-brand)] bg-accent text-accent-foreground"
+                  : "border-border hover:bg-secondary text-foreground"
+              )}
+            >
+              <span className="flex items-center gap-2.5"><Sun size={17} /> Light</span>
+              {theme === "light" && <Check size={16} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme("dark")}
+              className={cn(
+                "flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium transition-colors",
+                theme === "dark"
+                  ? "border-[var(--color-brand)] bg-accent text-accent-foreground"
+                  : "border-border hover:bg-secondary text-foreground"
+              )}
+            >
+              <span className="flex items-center gap-2.5"><Moon size={17} /> Dark</span>
+              {theme === "dark" && <Check size={16} />}
+            </button>
           </div>
-        )}
+        </section>
 
-        <button
-          onClick={submit}
-          disabled={loading}
-          className="w-full rounded-xl py-3 text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-          style={{ background: "var(--color-interactive)" }}
-        >
-          {loading && <Loader2 size={16} className="animate-spin" />}
-          Save changes
-        </button>
+        {/* Profile form */}
+        <form onSubmit={submit} className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Profile details</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Visible on your public profile and posts.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <Avatar src={avatarUrl || user?.avatarUrl} alt={displayName || "Preview"} size={72} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">{displayName || user?.displayName || "Your profile"}</p>
+              <p className="text-xs text-muted-foreground">{username ? `@${username}` : ""}</p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="avatar-url" className="block text-xs font-semibold text-muted-foreground">
+              Avatar URL
+            </label>
+            <input
+              id="avatar-url"
+              type="url"
+              value={avatarUrl}
+              onChange={(e) => setAvatarUrl(e.target.value)}
+              placeholder="https://example.com/avatar.jpg"
+              className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="display-name" className="block text-xs font-semibold text-muted-foreground">
+              Display name
+            </label>
+            <input
+              id="display-name"
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              maxLength={60}
+              placeholder="Your name"
+              className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="bio" className="block text-xs font-semibold text-muted-foreground">
+                Bio
+              </label>
+              <span className="text-xs text-muted-foreground tabular-nums">{bio.length}/300</span>
+            </div>
+            <textarea
+              id="bio"
+              value={bio}
+              onChange={(e) => setBio(e.target.value.slice(0, 300))}
+              rows={3}
+              placeholder="Tell people a little about yourself…"
+              className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-muted-foreground">
+              Username
+            </label>
+            <div className="w-full rounded-xl border border-border bg-secondary px-3.5 py-2.5 text-sm text-muted-foreground">
+              @{username ?? "—"}
+            </div>
+          </div>
+
+          {toast && (
+            <div
+              role="status"
+              className="rounded-xl px-4 py-3 text-sm text-center font-medium"
+              style={{
+                background: toast.type === "success" ? "var(--accent)" : "rgba(220,76,70,0.12)",
+                color: toast.type === "success" ? "var(--color-brand)" : "var(--color-danger)",
+              }}
+            >
+              {toast.msg}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-xl py-2.5 text-sm font-semibold text-primary-foreground flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-60"
+            style={{ background: "var(--color-interactive)" }}
+          >
+            {loading && <Loader2 size={16} className="animate-spin" />}
+            Save changes
+          </button>
+        </form>
       </div>
     </div>
   );

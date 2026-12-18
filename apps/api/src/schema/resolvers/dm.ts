@@ -1,6 +1,8 @@
+import mongoose from 'mongoose';
 import { GraphQLError } from 'graphql';
 import { Conversation } from '../../models/Conversation';
 import { Message } from '../../models/Message';
+import { User } from '../../models/User';
 import { pubsub } from '../../pubsub';
 import type { Context } from '../../context';
 import { SendMessageInputSchema } from '../validators';
@@ -130,7 +132,13 @@ export const DMQueries = {
       });
     }
 
-    return { ...convo, unreadCount: 0 }; // unreadCount resolved at field level if needed
+    const unreadCount = await Message.countDocuments({
+      conversation: convo._id,
+      sender: { $ne: viewer._id },
+      'readBy.user': { $ne: viewer._id },
+    });
+
+    return { ...convo, unreadCount };
   },
 
   async messages(
@@ -182,6 +190,19 @@ export const DMMutations = {
     if (viewerId === userId) {
       throw new GraphQLError('Cannot create a conversation with yourself.', {
         extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      throw new GraphQLError('Invalid user ID.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const recipient = await User.exists({ _id: userId });
+    if (!recipient) {
+      throw new GraphQLError('User not found.', {
+        extensions: { code: 'NOT_FOUND' },
       });
     }
 

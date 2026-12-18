@@ -21,26 +21,23 @@ function Bone({ w, h, rounded = false, className = "" }: { w?: string | number; 
 // ── PostCardSkeleton ────────────────────────────────────────────────────────
 export function PostCardSkeleton() {
   return (
-    <div className="border-b animate-fade-up" style={{ borderColor: "var(--color-border)", background: "var(--color-surface)" }}>
-      {/* Header */}
-      <div className="flex items-center gap-2.5 px-3 py-3">
-        <Bone w={32} h={32} rounded className="shrink-0" />
-        <Bone w={120} h={12} />
+    <div className="border-b sm:border sm:rounded-2xl sm:mb-4 border-border bg-card overflow-hidden animate-fade-up">
+      <div className="flex items-center gap-3 px-4 py-3.5">
+        <Bone w={36} h={36} rounded className="shrink-0" />
+        <div className="space-y-1.5">
+          <Bone w={120} h={12} />
+          <Bone w={80} h={10} />
+        </div>
       </div>
-      {/* Image */}
-      <Bone w="100%" h={320} className="rounded-none" />
-      {/* Actions */}
-      <div className="px-3 py-3 flex gap-4">
-        <Bone w={24} h={24} rounded />
-        <Bone w={24} h={24} rounded />
-        <Bone w={24} h={24} rounded />
+      <div className="px-4 pb-3 space-y-2">
+        <Bone w="92%" h={12} />
+        <Bone w="68%" h={12} />
       </div>
-      {/* Like count */}
-      <div className="px-3 pb-2"><Bone w={80} h={12} /></div>
-      {/* Caption */}
-      <div className="px-3 pb-3 space-y-1.5">
-        <Bone w="90%" h={12} />
-        <Bone w="70%" h={12} />
+      <Bone w="100%" h={260} className="rounded-none" />
+      <div className="px-4 py-3 flex gap-4">
+        <Bone w={48} h={20} />
+        <Bone w={48} h={20} />
+        <Bone w={28} h={20} />
       </div>
     </div>
   );

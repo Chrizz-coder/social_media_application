@@ -146,7 +146,10 @@ export const ReelMutations = {
     }
 
     await Reel.findByIdAndDelete(id);
-    await ReelLike.deleteMany({ reel: id });
+    await Promise.all([
+      ReelLike.deleteMany({ reel: id }),
+      Bookmark.deleteMany({ reel: id }),
+    ]);
 
     const hashtags = (reel as any).hashtags || [];
     if (hashtags.length > 0) {
@@ -166,7 +169,10 @@ export const ReelMutations = {
     try {
       await ReelLike.create({ user: viewer._id, reel: id });
     } catch (e: any) {
-      if (e.code !== 11000) throw e; // duplicate = already liked, idempotent
+      if (e.code === 11000) {
+        return Reel.findById(id).lean();
+      }
+      throw e;
     }
 
     await Reel.findByIdAndUpdate(id, { $inc: { likeCount: 1 } });
@@ -182,7 +188,15 @@ export const ReelMutations = {
 
     const deleted = await ReelLike.findOneAndDelete({ user: viewer._id, reel: id });
     if (deleted) {
-      await Reel.findByIdAndUpdate(id, { $inc: { likeCount: -1 } });
+      await Reel.findByIdAndUpdate(id, [
+        {
+          $set: {
+            likeCount: {
+              $max: [0, { $subtract: [{ $ifNull: ['$likeCount', 0] }, 1] }],
+            },
+          },
+        },
+      ]);
     }
 
     return Reel.findById(id).lean();

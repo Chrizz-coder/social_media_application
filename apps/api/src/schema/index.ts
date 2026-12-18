@@ -1,5 +1,7 @@
+import mongoose from 'mongoose';
 import { makeExecutableSchema } from '@graphql-tools/schema';
-import { GraphQLScalarType, Kind, GraphQLError } from 'graphql';
+import { GraphQLScalarType, Kind } from 'graphql';
+import { withFilter } from 'graphql-subscriptions';
 import { typeDefs } from './typeDefs';
 import { QueryResolvers } from './resolvers/query';
 import { MutationResolvers } from './resolvers/mutation';
@@ -45,36 +47,6 @@ const DateScalar = new GraphQLScalarType({
   },
 });
 
-/**
- * withFilter helper — wraps an asyncIterator to only yield events
- * that pass the filter function. Compatible with graphql-subscriptions PubSub.
- */
-function withFilter(
-  iteratorFn: (...args: any[]) => AsyncIterator<any>,
-  filterFn: (payload: any, variables: any, context: any) => boolean | Promise<boolean>
-) {
-  return (...args: any[]) => {
-    const iterator = iteratorFn(...args);
-    const [, variables, context] = args;
-
-    return {
-      async next(): Promise<IteratorResult<any>> {
-        while (true) {
-          const result = await iterator.next();
-          if (result.done) return result;
-          const passes = await filterFn(result.value, variables, context);
-          if (passes) return result;
-        }
-      },
-      return: iterator.return?.bind(iterator),
-      throw: iterator.throw?.bind(iterator),
-      [Symbol.asyncIterator]() {
-        return this;
-      },
-    };
-  };
-}
-
 const resolvers = {
   Date: DateScalar,
 
@@ -113,10 +85,11 @@ const resolvers = {
 
     newMessage: {
       subscribe: withFilter(
-        (_: unknown, { conversationId }: { conversationId: string }) =>
-          pubsub.asyncIterableIterator([`NEW_MESSAGE:${conversationId}`]),
-        async (payload: any, variables: { conversationId: string }, context: Context) => {
-          if (!context.viewer) return false;
+        (_: unknown, variables: { conversationId: string } | undefined) =>
+          pubsub.asyncIterableIterator([`NEW_MESSAGE:${variables?.conversationId ?? ''}`]),
+        async (payload: any, variables: { conversationId: string } | undefined, context: Context | undefined) => {
+          if (!payload || !context?.viewer || !variables?.conversationId) return false;
+          if (!mongoose.Types.ObjectId.isValid(variables.conversationId)) return false;
 
           const convo = await Conversation.findById(variables.conversationId).lean();
           if (!convo) return false;
@@ -132,8 +105,8 @@ const resolvers = {
     newStory: {
       subscribe: withFilter(
         () => pubsub.asyncIterableIterator([EVENTS.NEW_STORY]),
-        async (payload: any, _variables: unknown, context: Context) => {
-          if (!context.viewer) return false;
+        async (payload: any, _variables: unknown, context: Context | undefined) => {
+          if (!payload || !context?.viewer) return false;
 
           const storyGroup = payload.newStory;
           if (!storyGroup) return false;

@@ -36,7 +36,7 @@ export function StoryRing({
 
   const gradientStyle = hasUnviewed
     ? {
-        background: "linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888)",
+        background: "var(--color-brand-gradient)",
         padding,
         borderRadius: "50%",
         display: "inline-flex",
@@ -46,7 +46,7 @@ export function StoryRing({
         height: outer,
       }
     : {
-        background: "#DBDBDB",
+        background: "var(--color-border)",
         padding,
         borderRadius: "50%",
         display: "inline-flex",
