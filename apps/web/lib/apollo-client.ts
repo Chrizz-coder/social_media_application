@@ -14,22 +14,36 @@ import { RetryLink } from "@apollo/client/link/retry";
 import { GraphQLWsLink } from "@apollo/client/link/subscriptions";
 import { Observable, getMainDefinition } from "@apollo/client/utilities";
 import { createClient } from "graphql-ws";
-import { normalizeGraphqlEndpoints } from "./api-url";
+import { normalizeGraphqlEndpoints, type NormalizedApiEndpoints } from "./api-url";
 import { classifyApolloError, type ClassifiedApiError } from "./error-utils";
 
 export interface ApolloBundle {
   client: ApolloClient;
   isConfigured: boolean;
   configError?: string;
+  getToken: () => string | null;
   setToken: (nextToken: string | null) => void;
   refreshToken: () => Promise<string | null>;
   clearUserCache: () => Promise<void>;
   dispose: () => void;
 }
 
+export interface WsClientLike {
+  terminate: () => void;
+  dispose: () => Promise<void> | void;
+}
+
 interface MakeApolloOptions {
   initialToken: string | null;
   onApiIssue?: (issue: ClassifiedApiError | null) => void;
+  endpointsOverride?: NormalizedApiEndpoints;
+  fetchImpl?: typeof fetch;
+  httpLinkOverride?: ApolloLink;
+  wsClientFactory?: (options: {
+    url: string;
+    connectionParams: () => Record<string, string>;
+    shouldRetry: () => boolean;
+  }) => ReturnType<typeof createClient>;
 }
 
 function isQueryOperation(operation: ApolloLink.Operation): boolean {
@@ -40,35 +54,54 @@ function isQueryOperation(operation: ApolloLink.Operation): boolean {
 export function makeApolloClient({
   initialToken,
   onApiIssue,
+  endpointsOverride,
+  fetchImpl,
+  httpLinkOverride,
+  wsClientFactory,
 }: MakeApolloOptions): ApolloBundle {
-  const endpoints = normalizeGraphqlEndpoints(
-    process.env.NEXT_PUBLIC_API_URL,
-    process.env.NODE_ENV
-  );
+  const endpoints =
+    endpointsOverride ??
+    normalizeGraphqlEndpoints(
+      process.env.NEXT_PUBLIC_API_URL,
+      process.env.NODE_ENV
+    );
 
   const tokenRef: { current: string | null } = { current: initialToken };
   let inFlightRefresh: Promise<string | null> | null = null;
+  let wsClient: ReturnType<typeof createClient> | null = null;
+
+  const setToken = (nextToken: string | null) => {
+    const changed = tokenRef.current !== nextToken;
+    tokenRef.current = nextToken;
+    if (changed && wsClient) {
+      // Single path for updating WS auth: terminates current socket so active
+      // subscriptions reconnect with updated connectionParams (or stop on logout).
+      wsClient.terminate();
+    }
+  };
 
   const refreshToken = async (): Promise<string | null> => {
-    if (typeof window === "undefined") return null;
+    const fetcher = fetchImpl ?? (typeof fetch !== "undefined" ? fetch : null);
+    if (!fetcher) return null;
+    if (typeof window === "undefined" && !fetchImpl) return null;
     if (inFlightRefresh) return inFlightRefresh;
 
     inFlightRefresh = (async () => {
       try {
-        const res = await fetch("/api/auth/token", {
+        const res = await fetcher("/api/auth/token", {
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
         });
         if (!res.ok) {
           if (res.status === 401) {
-            tokenRef.current = null;
+            setToken(null);
           }
           return null;
         }
         const payload = (await res.json()) as { token?: string };
         if (payload.token) {
-          tokenRef.current = payload.token;
+          setToken(payload.token);
           return payload.token;
         }
         return null;
@@ -89,9 +122,11 @@ export function makeApolloClient({
     });
   }
 
-  const httpLink = createHttpLink({
-    uri: endpoints.httpUrl || "/api/graphql-unconfigured",
-  });
+  const httpLink =
+    httpLinkOverride ??
+    createHttpLink({
+      uri: endpoints.httpUrl || "/api/graphql-unconfigured",
+    });
 
   const authLink = setContext((_, { headers }) => {
     const activeToken = tokenRef.current;
@@ -128,14 +163,34 @@ export function makeApolloClient({
       );
 
       if (hasUnauth && tokenRef.current && !operation.getContext()._retriedAuth) {
+        const isQuery = isQueryOperation(operation);
+
         return new Observable((observer) => {
+          let cancelled = false;
+          let innerSub: { unsubscribe: () => void } | undefined;
+
           refreshToken()
             .then((fresh) => {
+              if (cancelled) return;
+
               if (!fresh) {
                 onApiIssue?.(classifyApolloError(error));
                 observer.error(error);
                 return;
               }
+
+              // Never automatically replay mutations to avoid duplicate writes.
+              // Refresh the token above so the user's manual retry succeeds cleanly.
+              if (!isQuery) {
+                const retryNotice = {
+                  kind: "auth" as const,
+                  message: "Your session was refreshed. Please try your action again.",
+                };
+                onApiIssue?.(retryNotice);
+                observer.error(new Error(retryNotice.message));
+                return;
+              }
+
               operation.setContext(({ headers = {} }) => ({
                 _retriedAuth: true,
                 headers: {
@@ -143,7 +198,8 @@ export function makeApolloClient({
                   authorization: `Bearer ${fresh}`,
                 },
               }));
-              const sub = forward(operation).subscribe({
+
+              innerSub = forward(operation).subscribe({
                 next: (val) => {
                   onApiIssue?.(null);
                   observer.next(val);
@@ -151,9 +207,15 @@ export function makeApolloClient({
                 error: (err) => observer.error(err),
                 complete: () => observer.complete(),
               });
-              return () => sub.unsubscribe();
             })
-            .catch(() => observer.error(error));
+            .catch(() => {
+              if (!cancelled) observer.error(error);
+            });
+
+          return () => {
+            cancelled = true;
+            innerSub?.unsubscribe();
+          };
         });
       }
 
@@ -190,20 +252,21 @@ export function makeApolloClient({
     httpLink,
   ]);
 
-  let wsClient: ReturnType<typeof createClient> | null = null;
   let link: ApolloLink = httpChain;
 
-  if (typeof window !== "undefined" && endpoints.isConfigured && endpoints.wsUrl) {
-    wsClient = createClient({
+  if ((typeof window !== "undefined" || wsClientFactory) && endpoints.isConfigured && endpoints.wsUrl) {
+    const wsOptions = {
       url: endpoints.wsUrl,
       lazy: true,
       retryAttempts: 5,
-      shouldRetry: () => true,
+      shouldRetry: () => Boolean(tokenRef.current),
       connectionParams: () =>
         tokenRef.current
           ? { authorization: `Bearer ${tokenRef.current}` }
-          : {},
-    });
+          : ({} as Record<string, string>),
+    };
+
+    wsClient = wsClientFactory ? wsClientFactory(wsOptions) : createClient(wsOptions);
 
     const wsLink = new GraphQLWsLink(wsClient);
 
@@ -247,17 +310,11 @@ export function makeApolloClient({
     client,
     isConfigured: endpoints.isConfigured,
     configError: endpoints.error,
-    setToken: (nextToken: string | null) => {
-      const changed = tokenRef.current !== nextToken;
-      tokenRef.current = nextToken;
-      if (changed && wsClient) {
-        // Restart lazy WS connection so new subscriptions carry the updated token
-        void wsClient.terminate();
-      }
-    },
+    getToken: () => tokenRef.current,
+    setToken,
     refreshToken,
     clearUserCache: async () => {
-      tokenRef.current = null;
+      setToken(null);
       await client.clearStore();
     },
     dispose: () => {
