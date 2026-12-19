@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import {
-  House, Compass, Film, MessageCircle, Bell,
+  House, Compass, MessageCircle, Bell,
   PlusSquare, Bookmark, BarChart2, User,
   MoreHorizontal, Settings, LogOut, Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/common/Avatar";
 import { ThemeToggle } from "@/components/common/ThemeProvider";
+import { useApiStatus } from "@/lib/apollo-provider";
 import { useQuery } from "@apollo/client/react";
 import { GET_NOTIFICATIONS, GET_CONVERSATIONS } from "@/lib/gql/queries";
 import { useState } from "react";
@@ -19,7 +20,6 @@ const navItems = [
   { href: "/feed",          icon: House,          label: "Home" },
   { href: "/explore",       icon: Compass,        label: "Explore" },
   { href: "/search",        icon: Search,         label: "Search" },
-  { href: "/reels",         icon: Film,           label: "Reels" },
   { href: "/messages",      icon: MessageCircle,  label: "Messages", isMessage: true },
   { href: "/notifications", icon: Bell,           label: "Notifications", isNotif: true },
   { href: "/saved",         icon: Bookmark,       label: "Saved" },
@@ -29,6 +29,7 @@ const navItems = [
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
+  const { signOutSafely } = useApiStatus();
   const user = session?.user as { _id?: string; username?: string; name?: string; image?: string } | undefined;
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -142,7 +143,7 @@ export function Sidebar() {
                 onClick={() => setMoreOpen(false)}
                 className="flex w-full items-center gap-3 px-4 py-2.5 text-sm font-medium text-foreground hover:bg-secondary transition-colors"
               >
-                <Settings size={17} /> Edit profile
+                <Settings size={17} /> Settings
               </Link>
               <Link
                 href="/saved"
@@ -156,7 +157,10 @@ export function Sidebar() {
                 type="button"
                 className="flex w-full items-center gap-3 px-4 py-2.5 text-sm font-medium hover:bg-secondary transition-colors"
                 style={{ color: "var(--color-danger)" }}
-                onClick={() => signOut({ callbackUrl: "/login" })}
+                onClick={() => {
+                  setMoreOpen(false);
+                  void signOutSafely("/login");
+                }}
               >
                 <LogOut size={17} /> Sign out
               </button>
@@ -220,6 +224,7 @@ export function SidebarCompact() {
     ...navItems,
     { href: "/compose", icon: PlusSquare, label: "New post" },
     ...(user ? [{ href: profileHref, icon: User, label: "Profile" }] : []),
+    { href: "/settings/profile", icon: Settings, label: "Settings" },
   ];
 
   return (

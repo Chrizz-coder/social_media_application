@@ -12,34 +12,39 @@ interface FollowButtonProps {
 }
 
 export function FollowButton({ username, isFollowing, className }: FollowButtonProps) {
-  const [follow,   { loading: following }] = useMutation(FOLLOW_USER,   { 
+  const [follow, { loading: following }] = useMutation(FOLLOW_USER, {
     variables: { username },
     update(cache) {
       cache.evict({ fieldName: "feed" });
       cache.evict({ fieldName: "suggestedUsers" });
       cache.evict({ fieldName: "followers" });
       cache.evict({ fieldName: "following" });
+      cache.evict({ fieldName: "me" });
       cache.gc();
-    }
+    },
   });
-  const [unfollow, { loading: unfollowing }] = useMutation(UNFOLLOW_USER, { 
+
+  const [unfollow, { loading: unfollowing }] = useMutation(UNFOLLOW_USER, {
     variables: { username },
     update(cache) {
       cache.evict({ fieldName: "feed" });
       cache.evict({ fieldName: "suggestedUsers" });
       cache.evict({ fieldName: "followers" });
       cache.evict({ fieldName: "following" });
+      cache.evict({ fieldName: "me" });
       cache.gc();
-    }
+    },
   });
+
   const loading = following || unfollowing;
 
   return (
     <button
-      onClick={() => (isFollowing ? unfollow() : follow())}
+      type="button"
+      onClick={() => void (isFollowing ? unfollow() : follow())}
       disabled={loading}
       className={cn(
-        "flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-sm font-semibold transition-all duration-150 disabled:opacity-60",
+        "inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-1.5 text-sm font-semibold transition-all duration-150 disabled:opacity-60",
         isFollowing
           ? "border border-border bg-transparent text-foreground hover:border-destructive hover:text-destructive"
           : "bg-primary text-primary-foreground hover:opacity-90",

@@ -2,14 +2,33 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Trash2, Check, Flag } from "lucide-react";
+import {
+  Heart,
+  MessageCircle,
+  Share2,
+  Bookmark,
+  MoreHorizontal,
+  Trash2,
+  Pencil,
+  Check,
+  X,
+  Loader2,
+} from "lucide-react";
 import { useMutation } from "@apollo/client/react";
 import { useState, useRef, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/common/Avatar";
 import { VerifiedBadge } from "@/components/ui/VerifiedBadge";
 import { ParsedContent } from "@/components/ui/HashtagLink";
-import { LIKE_POST, UNLIKE_POST, DELETE_POST, BOOKMARK_POST, UNBOOKMARK_POST } from "@/lib/gql/mutations";
+import {
+  LIKE_POST,
+  UNLIKE_POST,
+  UPDATE_POST,
+  DELETE_POST,
+  BOOKMARK_POST,
+  UNBOOKMARK_POST,
+} from "@/lib/gql/mutations";
+import { classifyApolloError } from "@/lib/error-utils";
 
 interface PostCardProps {
   post: {
@@ -59,8 +78,11 @@ function fullTimestamp(dateStr: string): string {
 }
 
 export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
-  const isOwner = viewerId === post.author.id;
+  const isOwner = Boolean(viewerId && viewerId === post.author.id);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editContent, setEditContent] = useState(post.content);
+  const [editError, setEditError] = useState<string | null>(null);
   const [likeAnim, setLikeAnim] = useState(false);
   const [heartOverlay, setHeartOverlay] = useState(false);
   const [bookmarkAnim, setBookmarkAnim] = useState(false);
@@ -70,7 +92,14 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
 
   const [likePost] = useMutation(LIKE_POST, { variables: { postId: post.id } });
   const [unlikePost] = useMutation(UNLIKE_POST, { variables: { postId: post.id } });
-  const [deletePost] = useMutation(DELETE_POST, {
+  const [updatePost, { loading: savingEdit }] = useMutation(UPDATE_POST, {
+    onCompleted: () => {
+      setEditing(false);
+      setEditError(null);
+    },
+    onError: (err) => setEditError(classifyApolloError(err).message),
+  });
+  const [deletePost, { loading: deleting }] = useMutation(DELETE_POST, {
     variables: { id: post.id },
     update(cache) {
       cache.evict({ id: cache.identify({ __typename: "Post", id: post.id }) });
@@ -109,15 +138,15 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
   const toggleBookmark = () => {
     setBookmarkAnim(true);
     setTimeout(() => setBookmarkAnim(false), 220);
-    if (post.bookmarkedByMe) unbookmarkPost();
-    else bookmarkPost();
+    if (post.bookmarkedByMe) void unbookmarkPost();
+    else void bookmarkPost();
   };
 
   const triggerLike = useCallback(() => {
     if (!post.likedByMe) {
       setLikeAnim(true);
       setTimeout(() => setLikeAnim(false), 220);
-      likePost({
+      void likePost({
         optimisticResponse: {
           likePost: { __typename: "Post", id: post.id, likeCount: post.likeCount + 1, likedByMe: true },
         },
@@ -127,7 +156,7 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
 
   const toggleLike = () => {
     if (post.likedByMe) {
-      unlikePost({
+      void unlikePost({
         optimisticResponse: {
           unlikePost: {
             __typename: "Post",
@@ -140,7 +169,7 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
     } else {
       setLikeAnim(true);
       setTimeout(() => setLikeAnim(false), 220);
-      likePost({
+      void likePost({
         optimisticResponse: {
           likePost: { __typename: "Post", id: post.id, likeCount: post.likeCount + 1, likedByMe: true },
         },
@@ -173,6 +202,16 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
     lastTapRef.current = now;
   };
 
+  const saveEdit = () => {
+    const trimmed = editContent.trim();
+    if (!trimmed) {
+      setEditError("Post content cannot be empty.");
+      return;
+    }
+    setEditError(null);
+    void updatePost({ variables: { id: post.id, input: { content: trimmed } } });
+  };
+
   return (
     <article className="border-b sm:border sm:rounded-2xl sm:mb-4 border-border bg-card overflow-hidden animate-fade-up transition-colors">
       {/* Header */}
@@ -187,7 +226,12 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
               {post.author.isVerified && <VerifiedBadge size="sm" />}
             </div>
             <p className="text-xs text-muted-foreground truncate">
-              @{post.author.username} · <time dateTime={post.createdAt} title={fullTimestamp(post.createdAt)}>{relativeTime(post.createdAt)}</time>
+              @{post.author.username} ·{" "}
+              <Link href={`/post/${post.id}`} className="hover:underline">
+                <time dateTime={post.createdAt} title={fullTimestamp(post.createdAt)}>
+                  {relativeTime(post.createdAt)}
+                </time>
+              </Link>
             </p>
           </div>
         </Link>
@@ -207,28 +251,45 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
               <div className="absolute right-0 top-full mt-1 z-50 rounded-xl overflow-hidden shadow-lg border border-border bg-card w-44">
-                {isOwner ? (
-                  <button
-                    type="button"
-                    onClick={() => { deletePost(); setMoreOpen(false); }}
-                    className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary"
-                    style={{ color: "var(--color-danger)" }}
-                  >
-                    <Trash2 size={15} /> Delete post
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setMoreOpen(false)}
-                    className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-secondary text-muted-foreground"
-                  >
-                    <Flag size={15} /> Dismiss
-                  </button>
+                {isOwner && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditContent(post.content);
+                        setEditError(null);
+                        setEditing(true);
+                        setMoreOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-secondary text-foreground"
+                    >
+                      <Pencil size={15} /> Edit post
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => {
+                        void deletePost();
+                        setMoreOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary disabled:opacity-50"
+                      style={{ color: "var(--color-danger)" }}
+                    >
+                      <Trash2 size={15} /> Delete post
+                    </button>
+                  </>
                 )}
+                <Link
+                  href={`/post/${post.id}`}
+                  onClick={() => setMoreOpen(false)}
+                  className="flex w-full items-center px-4 py-2.5 text-sm transition-colors hover:bg-secondary text-foreground"
+                >
+                  Open post
+                </Link>
                 <button
                   type="button"
                   onClick={() => setMoreOpen(false)}
-                  className="flex w-full items-center px-4 py-2.5 text-sm transition-colors hover:bg-secondary text-foreground"
+                  className="flex w-full items-center px-4 py-2.5 text-sm transition-colors hover:bg-secondary text-muted-foreground"
                 >
                   Cancel
                 </button>
@@ -238,8 +299,44 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
         </div>
       </div>
 
-      {/* Text-only post body renders prominently above media/actions */}
-      {!post.imageUrl && (
+      {/* Inline edit mode or post content */}
+      {editing ? (
+        <div className="px-4 pb-3 space-y-2.5">
+          <textarea
+            value={editContent}
+            onChange={(e) => setEditContent(e.target.value)}
+            maxLength={500}
+            rows={3}
+            className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          {editError && (
+            <p className="text-xs font-medium" style={{ color: "var(--color-danger)" }}>
+              {editError}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setEditError(null);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+            >
+              <X size={13} /> Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={saveEdit}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            >
+              {savingEdit ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
         <div className="px-4 pb-3 cursor-pointer select-text" onClick={handleTap}>
           <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
             <ParsedContent text={post.content} />
@@ -249,32 +346,25 @@ export function PostCard({ post, viewerId, onDelete }: PostCardProps) {
 
       {/* Image media */}
       {post.imageUrl && (
-        <>
-          <div className="px-4 pb-3">
-            <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
-              <ParsedContent text={post.content} />
-            </p>
-          </div>
-          <div
-            className="relative w-full overflow-hidden bg-secondary cursor-pointer select-none"
-            style={{ aspectRatio: "4/3" }}
-            onClick={handleTap}
-          >
-            <Image
-              src={post.imageUrl}
-              alt={`Post by ${post.author.displayName}`}
-              fill
-              className="object-cover"
-              sizes="(max-width: 660px) 100vw, 660px"
-              draggable={false}
-            />
-            {heartOverlay && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <Heart size={84} className="animate-heart-burst fill-white text-white drop-shadow-xl" />
-              </div>
-            )}
-          </div>
-        </>
+        <div
+          className="relative w-full overflow-hidden bg-secondary cursor-pointer select-none"
+          style={{ aspectRatio: "4/3" }}
+          onClick={handleTap}
+        >
+          <Image
+            src={post.imageUrl}
+            alt={`Post by ${post.author.displayName}`}
+            fill
+            className="object-cover"
+            sizes="(max-width: 660px) 100vw, 660px"
+            draggable={false}
+          />
+          {heartOverlay && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <Heart size={84} className="animate-heart-burst fill-white text-white drop-shadow-xl" />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Action bar */}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { House, Compass, PlusSquare, Film, MessageCircle, Bell } from "lucide-react";
+import { House, Compass, PlusSquare, Search, MessageCircle, Bell } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/common/Avatar";
 import { ThemeToggle } from "@/components/common/ThemeProvider";
@@ -14,7 +14,7 @@ const BOTTOM_TABS = [
   { href: "/feed",     icon: House,         label: "Home" },
   { href: "/explore",  icon: Compass,       label: "Explore" },
   { href: "/compose",  icon: PlusSquare,    label: "Post" },
-  { href: "/reels",    icon: Film,          label: "Reels" },
+  { href: "/search",   icon: Search,        label: "Search" },
   { href: "/messages", icon: MessageCircle, label: "Chat" },
 ];
 
