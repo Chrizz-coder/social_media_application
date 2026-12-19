@@ -85,3 +85,21 @@ test('redis helpers degrade gracefully when REDIS_URL is unconfigured', async ()
   assert.equal(await safeRedisGet('any-key'), null);
   await safeRedisSet('any-key', 'value', 60);
 });
+
+test('redis rejects invalid socket paths like "/" without EACCES crash', () => {
+  const prev = process.env.REDIS_URL;
+  process.env.REDIS_URL = '/';
+  const modPath = require.resolve('../dist/redis');
+  delete require.cache[modPath];
+  const freshRedis = require('../dist/redis');
+  assert.equal(freshRedis.getRedisStatus(), 'invalid');
+  assert.equal(freshRedis.redis, null);
+  if (prev === undefined) delete process.env.REDIS_URL;
+  else process.env.REDIS_URL = prev;
+  delete require.cache[modPath];
+});
+
+test('verifyNeo4jConnectivity returns unconfigured when env vars are missing', async () => {
+  const status = await graph.verifyNeo4jConnectivity();
+  assert.equal(status, 'unconfigured');
+});

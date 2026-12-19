@@ -11,7 +11,7 @@ import { expressMiddleware } from '@apollo/server/express4';
 import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer';
 import { connectDB, getMongoStatus, closeDB } from './db';
 import { getRedisStatus, closeRedis } from './redis';
-import { isNeo4jConfigured, closeDriver } from './neo4j';
+import { isNeo4jConfigured, verifyNeo4jConnectivity, closeDriver } from './neo4j';
 import { schema } from './schema';
 import { createContext, resolveViewerFromToken } from './context';
 import { createLoaders } from './schema/loaders';
@@ -68,10 +68,15 @@ async function main() {
   );
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/health', (_req, res) => {
+  app.get('/health', async (req, res) => {
     const mongodb = getMongoStatus();
     const redis = getRedisStatus();
-    const neo4j = isNeo4jConfigured() ? 'configured' : 'unconfigured';
+    const deep = req.query.deep === '1' || req.query.deep === 'true';
+    const neo4j = deep
+      ? await verifyNeo4jConnectivity()
+      : isNeo4jConfigured()
+      ? 'configured'
+      : 'unconfigured';
     const healthy = mongodb === 'connected';
     res.status(healthy ? 200 : 503).json({
       status: healthy ? 'ok' : 'degraded',

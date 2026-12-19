@@ -1,6 +1,22 @@
 import Redis from 'ioredis';
 
-const redisUrl = process.env.REDIS_URL?.trim();
+const rawRedisUrl = process.env.REDIS_URL?.trim();
+
+function parseValidRedisUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    const isValidProtocol = parsed.protocol === 'redis:' || parsed.protocol === 'rediss:';
+    if (!isValidProtocol || !parsed.hostname) {
+      return null;
+    }
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+const validatedRedisUrl = parseValidRedisUrl(rawRedisUrl);
 
 function createRedisClient(url: string): Redis {
   const client = new Redis(url, {
@@ -26,10 +42,12 @@ function createRedisClient(url: string): Redis {
   return client;
 }
 
-export const redis: Redis | null = redisUrl ? createRedisClient(redisUrl) : null;
+export const redis: Redis | null = validatedRedisUrl ? createRedisClient(validatedRedisUrl) : null;
 
-if (!redis) {
+if (!rawRedisUrl) {
   console.warn('[redis] REDIS_URL is not set — caching is disabled.');
+} else if (!validatedRedisUrl) {
+  console.warn('[redis] REDIS_URL is invalid (expected redis:// or rediss:// URL) — caching is disabled.');
 }
 
 async function ensureConnected(): Promise<Redis | null> {
@@ -80,8 +98,9 @@ export async function safeRedisDel(key: string): Promise<void> {
   }
 }
 
-export function getRedisStatus(): 'connected' | 'disconnected' | 'unconfigured' {
-  if (!redis) return 'unconfigured';
+export function getRedisStatus(): 'connected' | 'disconnected' | 'unconfigured' | 'invalid' {
+  if (!rawRedisUrl) return 'unconfigured';
+  if (!redis) return 'invalid';
   return redis.status === 'ready' ? 'connected' : 'disconnected';
 }
 
