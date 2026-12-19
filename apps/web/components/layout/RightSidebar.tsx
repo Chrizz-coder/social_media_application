@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { useQuery } from "@apollo/client/react";
 import { GET_SUGGESTED_USERS, GET_TRENDING_HASHTAGS } from "@/lib/gql/queries";
 import { FollowButton } from "@/components/user/FollowButton";
+import { useApiStatus } from "@/lib/apollo-provider";
 import { Hash, Users } from "lucide-react";
 
 function SuggestionSkeleton() {
@@ -23,6 +24,7 @@ function SuggestionSkeleton() {
 
 export function RightSidebar() {
   const { data: session } = useSession();
+  const { issue } = useApiStatus();
   const user = session?.user as { _id?: string; username?: string; name?: string; image?: string } | undefined;
 
   const {
@@ -48,7 +50,6 @@ export function RightSidebar() {
 
   return (
     <aside className="sticky top-0 h-screen overflow-y-auto py-6 px-5 space-y-5" style={{ width: 320 }}>
-      {/* Current user card */}
       {user && (
         <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5">
           <Avatar src={user.image} alt={user.name ?? "User"} size={40} />
@@ -70,7 +71,6 @@ export function RightSidebar() {
         </div>
       )}
 
-      {/* Suggested for you */}
       {session && (
         <section className="rounded-2xl border border-border bg-card p-4 space-y-3.5">
           <div className="flex items-center justify-between">
@@ -86,7 +86,7 @@ export function RightSidebar() {
             </Link>
           </div>
 
-          {loadingSuggestions && (
+          {loadingSuggestions && suggestions.length === 0 && (
             <div className="space-y-3">
               <SuggestionSkeleton />
               <SuggestionSkeleton />
@@ -94,9 +94,9 @@ export function RightSidebar() {
             </div>
           )}
 
-          {errorSuggestions && (
-            <p className="text-xs text-muted-foreground py-2">
-              Unable to load suggestions right now.
+          {errorSuggestions && !issue && (
+            <p className="text-xs text-muted-foreground py-1">
+              Couldn&apos;t load suggestions right now.
             </p>
           )}
 
@@ -104,7 +104,9 @@ export function RightSidebar() {
             <div className="space-y-3">
               {suggestions.map((u) => (
                 <div key={u.id} className="flex items-center gap-2.5">
-                  <Avatar src={u.avatarUrl} alt={u.displayName} size={34} />
+                  <Link href={`/profile/${u.username}`} className="shrink-0">
+                    <Avatar src={u.avatarUrl} alt={u.displayName} size={34} />
+                  </Link>
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/profile/${u.username}`}
@@ -126,19 +128,18 @@ export function RightSidebar() {
 
           {!loadingSuggestions && !errorSuggestions && suggestions.length === 0 && (
             <p className="text-xs text-muted-foreground py-1">
-              You&apos;re all caught up on suggestions.
+              No new suggestions right now.
             </p>
           )}
         </section>
       )}
 
-      {/* Trending hashtags */}
       <section className="rounded-2xl border border-border bg-card p-4 space-y-3.5">
         <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <Hash size={14} /> Trending topics
         </h2>
 
-        {loadingTrending && (
+        {loadingTrending && trending.length === 0 && (
           <div className="space-y-2.5 animate-pulse">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex justify-between items-center">
@@ -149,9 +150,9 @@ export function RightSidebar() {
           </div>
         )}
 
-        {errorTrending && (
+        {errorTrending && !issue && (
           <p className="text-xs text-muted-foreground py-1">
-            Unable to load trending topics.
+            Couldn&apos;t load trending topics.
           </p>
         )}
 
@@ -174,7 +175,7 @@ export function RightSidebar() {
 
         {!loadingTrending && !errorTrending && trending.length === 0 && (
           <p className="text-xs text-muted-foreground py-1">
-            No trending hashtags yet. Start a conversation with #tags.
+            Add #hashtags to posts to see trending topics here.
           </p>
         )}
       </section>

@@ -28,18 +28,18 @@ function GoogleIcon() {
 const highlights = [
   {
     icon: Share2,
-    title: "Graph-powered discovery",
-    description: "Find people worth following through real mutual connections.",
+    title: "Discover people",
+    description: "Find creators and friends through mutual connections.",
   },
   {
     icon: MessageSquare,
-    title: "Instant conversations",
-    description: "Live direct messages and scoped notifications over WebSockets.",
+    title: "Direct messaging",
+    description: "Chat one-on-one with live updates and notifications.",
   },
   {
     icon: ShieldCheck,
-    title: "Private by default",
-    description: "Email addresses, DMs, and saved collections stay strictly yours.",
+    title: "Simple privacy",
+    description: "Your email and saved posts stay visible only to you.",
   },
 ];
 
@@ -116,10 +116,10 @@ export default function LoginPage() {
 
           <div className="space-y-4">
             <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.08]">
-              Share moments, follow real people, stay in the loop.
+              Share moments, follow friends, stay connected.
             </h1>
             <p className="text-base sm:text-lg text-muted-foreground max-w-xl leading-relaxed">
-              A fast, minimalist social platform combining real-time messaging, stories, reels, analytics, and a Neo4j social graph without the visual noise.
+              Post updates, join conversations, and keep up with the people you care about in one focused space.
             </p>
           </div>
 
@@ -197,7 +197,7 @@ export default function LoginPage() {
 
       <footer className="px-6 py-6 max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground border-t border-border/60">
         <span>© {new Date().getFullYear()} Social</span>
-        <span>Next.js · GraphQL · MongoDB · Neo4j</span>
+        <span>Open-source social platform</span>
       </footer>
     </div>
   );

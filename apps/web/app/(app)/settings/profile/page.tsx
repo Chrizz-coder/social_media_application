@@ -8,13 +8,26 @@ import { UPDATE_PROFILE } from "@/lib/gql/mutations";
 import { GET_USER } from "@/lib/gql/queries";
 import { Avatar } from "@/components/common/Avatar";
 import { useTheme } from "@/components/common/ThemeProvider";
-import { Loader2, ArrowLeft, Sun, Moon, Check } from "lucide-react";
+import { useApiStatus } from "@/lib/apollo-provider";
+import { classifyApolloError } from "@/lib/error-utils";
+import { Loader2, ArrowLeft, Sun, Moon, Check, LogOut } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+
+function isValidOptionalUrl(value: string): boolean {
+  if (!value) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 export default function EditProfilePage() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
+  const { signOutSafely } = useApiStatus();
   const { data: session, update: updateSession } = useSession();
   const viewer = session?.user as { username?: string; name?: string } | undefined;
   const username = viewer?.username;
@@ -41,24 +54,42 @@ export default function EditProfilePage() {
   }, [user, initialized]);
 
   const [updateProfile, { loading }] = useMutation(UPDATE_PROFILE, {
+    refetchQueries: username ? [{ query: GET_USER, variables: { username } }] : [],
     onCompleted: async () => {
       await updateSession();
-      setToast({ type: "success", msg: "Profile updated." });
+      setToast({ type: "success", msg: "Profile saved." });
       setTimeout(() => {
         setToast(null);
         if (username) router.push(`/profile/${username}`);
-      }, 1200);
+      }, 1000);
     },
-    onError: (e) => setToast({ type: "error", msg: e.message }),
+    onError: (e) => setToast({ type: "error", msg: classifyApolloError(e).message }),
   });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const input: Record<string, string> = {};
-    if (displayName.trim()) input.displayName = displayName.trim();
-    input.bio = bio.trim();
-    input.avatarUrl = avatarUrl.trim();
-    updateProfile({ variables: { input } });
+    if (loading) return;
+
+    const trimmedAvatar = avatarUrl.trim();
+    if (!isValidOptionalUrl(trimmedAvatar)) {
+      setToast({ type: "error", msg: "Avatar URL must start with http:// or https://." });
+      return;
+    }
+    if (!displayName.trim()) {
+      setToast({ type: "error", msg: "Display name cannot be empty." });
+      return;
+    }
+
+    setToast(null);
+    void updateProfile({
+      variables: {
+        input: {
+          displayName: displayName.trim(),
+          bio: bio.trim(),
+          avatarUrl: trimmedAvatar,
+        },
+      },
+    });
   };
 
   if (userLoading) {
@@ -70,7 +101,7 @@ export default function EditProfilePage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-8">
       <header className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b sm:border-x sm:rounded-b-2xl border-border bg-card/85 backdrop-blur-md">
         <Link
           href={username ? `/profile/${username}` : "/feed"}
@@ -84,7 +115,7 @@ export default function EditProfilePage() {
       </header>
 
       <div className="px-4 sm:px-0 space-y-5">
-        {/* Appearance card */}
+        {/* Appearance */}
         <section className="rounded-2xl border border-border bg-card p-5 space-y-4">
           <div>
             <h2 className="text-sm font-semibold text-foreground">Appearance</h2>
@@ -217,6 +248,25 @@ export default function EditProfilePage() {
             Save changes
           </button>
         </form>
+
+        {/* Account sign out */}
+        <section className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Account</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Sign out and clear local session cache on this browser.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOutSafely("/login")}
+            className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-semibold transition-colors hover:bg-secondary shrink-0"
+            style={{ color: "var(--color-danger)" }}
+          >
+            <LogOut size={15} />
+            Sign out
+          </button>
+        </section>
       </div>
     </div>
   );

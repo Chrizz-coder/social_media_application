@@ -34,6 +34,22 @@ export function getDriver(): Driver {
   return _driver;
 }
 
+export async function verifyNeo4jConnectivity(): Promise<'connected' | 'unreachable' | 'unconfigured'> {
+  if (!isNeo4jConfigured()) return 'unconfigured';
+  try {
+    const driver = getDriver();
+    await Promise.race([
+      driver.verifyConnectivity(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Neo4j health check timeout')), 2500)
+      ),
+    ]);
+    return 'connected';
+  } catch {
+    return 'unreachable';
+  }
+}
+
 export async function closeDriver(): Promise<void> {
   if (!_driver) return;
   const driver = _driver;

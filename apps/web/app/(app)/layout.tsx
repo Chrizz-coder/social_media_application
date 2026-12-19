@@ -1,6 +1,7 @@
 import { Sidebar, SidebarCompact } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { RightSidebar } from "@/components/layout/RightSidebar";
+import { ApiStatusBanner } from "@/components/common/ApiStatusBanner";
 import { PageTransition } from "@/components/ui/PageTransition";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -22,6 +23,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="h-14 md:hidden" />
 
         <div className="mx-auto w-full px-0 sm:px-4 md:px-6 py-0 sm:py-3" style={{ maxWidth: 660 }}>
+          <ApiStatusBanner />
           <PageTransition>
             {children}
           </PageTransition>
