@@ -41,6 +41,7 @@ export const {
   ],
 
   callbacks: {
+    ...authConfig.callbacks,
     async jwt({ token, user, profile }) {
       // `user` is present on every sign-in event (OAuth flow).
       // On session reads (no sign-in), `user` is absent — skip DB work.

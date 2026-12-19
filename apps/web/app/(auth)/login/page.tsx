@@ -1,8 +1,10 @@
 "use client";
 
+import { Suspense, useState } from "react";
 import { signIn } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 import { ThemeToggle } from "@/components/common/ThemeProvider";
-import { MessageSquare, Share2, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertCircle, Loader2, MessageSquare, Share2, ShieldCheck, Sparkles } from "lucide-react";
 
 function GitHubIcon() {
   return (
@@ -41,7 +43,52 @@ const highlights = [
   },
 ];
 
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  MissingCSRF: "Your sign-in session expired or cookies were blocked. Please try again.",
+  OAuthCallbackError: "The provider could not complete sign-in. Please start again from this page.",
+  CallbackRouteError: "Authentication callback failed. Please try signing in again.",
+  Configuration: "Sign-in could not be completed. Please start a fresh sign-in from this page.",
+  AccessDenied: "Access was denied by the authentication provider.",
+  OAuthAccountNotLinked: "This email is already linked to another sign-in method.",
+};
+
+function AuthErrorBanner() {
+  const searchParams = useSearchParams();
+  const error = searchParams.get("error");
+  if (!error) return null;
+
+  const message =
+    AUTH_ERROR_MESSAGES[error] ?? "Unable to sign in right now. Please try again.";
+
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs leading-relaxed"
+      style={{
+        borderColor: "rgba(220, 76, 70, 0.35)",
+        background: "rgba(220, 76, 70, 0.08)",
+        color: "var(--color-danger)",
+      }}
+    >
+      <AlertCircle size={16} className="shrink-0 mt-0.5" />
+      <span>{message}</span>
+    </div>
+  );
+}
+
 export default function LoginPage() {
+  const [pendingProvider, setPendingProvider] = useState<"github" | "google" | null>(null);
+
+  const handleSignIn = async (provider: "github" | "google") => {
+    if (pendingProvider) return;
+    setPendingProvider(provider);
+    try {
+      await signIn(provider, { callbackUrl: "/feed" });
+    } catch {
+      setPendingProvider(null);
+    }
+  };
+
   return (
     <div className="flex flex-1 flex-col">
       {/* Top utility bar */}
@@ -97,7 +144,7 @@ export default function LoginPage() {
 
         {/* Right sign-in card */}
         <section className="lg:col-span-5 flex justify-center lg:justify-end">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-7 sm:p-8 shadow-sm space-y-7">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-7 sm:p-8 shadow-sm space-y-6">
             <div className="space-y-2">
               <h2 className="text-2xl font-semibold tracking-tight">Welcome back</h2>
               <p className="text-sm text-muted-foreground">
@@ -105,24 +152,38 @@ export default function LoginPage() {
               </p>
             </div>
 
+            <Suspense fallback={null}>
+              <AuthErrorBanner />
+            </Suspense>
+
             <div className="space-y-3">
               <button
                 id="github-signin-btn"
                 type="button"
-                onClick={() => signIn("github", { callbackUrl: "/feed" })}
-                className="flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-sm font-semibold transition-all hover:bg-secondary active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={pendingProvider !== null}
+                onClick={() => handleSignIn("github")}
+                className="flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-sm font-semibold transition-all hover:bg-secondary active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <GitHubIcon />
+                {pendingProvider === "github" ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : (
+                  <GitHubIcon />
+                )}
                 Continue with GitHub
               </button>
 
               <button
                 id="google-signin-btn"
                 type="button"
-                onClick={() => signIn("google", { callbackUrl: "/feed" })}
-                className="flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-sm font-semibold transition-all hover:bg-secondary active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={pendingProvider !== null}
+                onClick={() => handleSignIn("google")}
+                className="flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-sm font-semibold transition-all hover:bg-secondary active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <GoogleIcon />
+                {pendingProvider === "google" ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : (
+                  <GoogleIcon />
+                )}
                 Continue with Google
               </button>
             </div>
