@@ -19,12 +19,3 @@ export async function connectDB(): Promise<typeof mongoose> {
   global._mongooseConn = await mongoose.connect(uri);
   return global._mongooseConn;
 }
-
-/**
- * Returns the underlying MongoClient after ensuring the connection is open.
- * Used by @auth/mongodb-adapter.
- */
-export async function getMongoClient() {
-  await connectDB();
-  return mongoose.connection.getClient();
-}
