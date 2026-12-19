@@ -1,5 +1,7 @@
 # Social Networking Platform
 
+[Live app](https://social-media-application-web.vercel.app/) · Sign in with GitHub or Google.
+
 A Next.js and TypeScript app for sharing posts, following people and exchanging messages. The web client uses Apollo Client to query a Node.js GraphQL API and receive live notifications over WebSockets.
 
 ## How the feed works
