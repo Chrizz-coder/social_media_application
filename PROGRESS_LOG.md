@@ -46,6 +46,31 @@
 - Updated `.env.example`, added `apps/api/.env.example` and `apps/web/.env.example`.
 - Added `ENVIRONMENT_SETUP.md`.
 
+## OAuth Production Authentication Recovery (`fix/oauth-issuer`)
+
+### Confirmed Root Causes (Production commit `0f2d175`)
+1. **GitHub `unexpected "iss" (issuer) response parameter value`**:
+   - `next-auth@5.0.0-beta.30` resolved `@auth/core@0.41.0`, whose built-in `GitHub` provider omitted `issuer` and caused `callback.js` to fall back to `"https://authjs.dev"`. When GitHub included `iss=https://github.com/login/oauth` in the OAuth callback, `oauth4webapi` rejected the mismatch.
+2. **Google `response parameter "iss" (issuer) missing`**:
+   - Verified via `https://accounts.google.com/.well-known/openid-configuration`: Google sets `"issuer": "https://accounts.google.com"` and `"authorization_response_iss_parameter_supported": true`.
+   - Verified against production (`https://social-media-application-web.vercel.app`): `POST /api/auth/signin/google` redirects to `accounts.google.com/o/oauth2/v2/auth` with `redirect_uri=https://social-media-application-web.vercel.app/api/auth/callback/google`, `scope=openid profile email`, `response_type=code`, and `code_challenge_method=S256`; `middleware.ts` excludes `/api/*`, so no parameters are stripped.
+   - Confirmed that opening `/api/auth/callback/google` directly (or without Google's query params) immediately hits `oauth4webapi` `validateAuthResponse` `if (!iss && as.authorization_response_iss_parameter_supported)` and throws `response parameter "iss" (issuer) missing` (`CallbackRouteError` -> `/api/auth/error?error=Configuration`).
+3. **`MissingCSRF`**:
+   - Confirmed `/api/auth/csrf` sets `__Host-authjs.csrf-token` (`HttpOnly; Secure; SameSite=Lax; Path=/`) and `next-auth/react` `signIn()` posts it to `/api/auth/signin/<provider>`. Direct/un-cookied POSTs or stale tabs trigger `MissingCSRF` and redirect to `/login?error=MissingCSRF`. Previously `/login` did not render `?error=` banners or guard against double-clicks during OAuth initiation.
+
+### Fixes Implemented
+- Upgraded `next-auth` from `5.0.0-beta.30` to `5.0.0-beta.32`, resolving `@auth/core@0.41.3` where `GitHub` sets `issuer: "https://github.com/login/oauth"` and `checks.js` binds OAuth cookies per provider.
+- Confirmed `@auth/mongodb-adapter` is unused (JWT sessions + custom Mongoose upsert in `auth.ts`) and removed it from `@social/web` (`pnpm why @auth/core` now resolves cleanly to a single `@auth/core@0.41.3` without unmet `mongodb@^6` peer warnings). Removed dead `getMongoClient` helper from `apps/web/lib/db.ts`.
+- Preserved `authConfig.callbacks` spread in `apps/web/auth.ts`.
+- Added `?error=` handling (`AuthErrorBanner` inside `<Suspense>`) and `pendingProvider` loading/double-click guard to `apps/web/app/(auth)/login/page.tsx`.
+- Added `apps/web/test/oauth-auth.test.mjs` verifying `@auth/core@0.41.3`, official GitHub/Google issuers, `oauth4webapi` validation, CSRF rejection, sign-in initiation, session persistence, signout, and API JWT signing.
+
+### Verification Results
+- `node --test apps/web/test/oauth-auth.test.mjs` — 3/3 passed.
+- `pnpm install --frozen-lockfile` — verified.
+- `pnpm --filter @social/web type-check` — passed.
+- `pnpm exec turbo run build --filter='{apps/web}...'` — passed.
+
 ## Remaining Manual Dashboard Tasks
 
 1. **Redis on Render**: Inspect or replace `REDIS_URL` on Render (`social_media_api`). With the new code, `explore` and `trendingHashtags` will no longer hang even if Redis is down, but setting a reachable Redis URL restores caching.
