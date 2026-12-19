@@ -71,6 +71,40 @@
 - `pnpm --filter @social/web type-check` — passed.
 - `pnpm exec turbo run build --filter='{apps/web}...'` — passed.
 
+## Portfolio Stabilization Release (`fix/portfolio-stabilization`)
+
+### Confirmed Production Root Causes (`f55fe55`)
+1. **Frontend API 404 (`NEXT_PUBLIC_API_URL`)**: Production Vercel bundle used `https://social-media-api-v61b.onrender.com` without `/graphql`, causing browser GraphQL POSTs to hit Express `/` (`HTTP 404`) and breaking Home feed, People discovery, Posts, Messaging, User data, and Notifications.
+2. **Client-side 1-hour JWT expiry**: `RootLayout` signed a 1h API token at SSR time, which could go stale during long SPA sessions without an API refresh route.
+3. **Apollo `connectionMerge` duplication**: With `fetchPolicy: "cache-and-network"`, `connectionMerge` always appended incoming edges even when `cursor` was absent, duplicating page-1 items on refetch.
+4. **Redis `connect EACCES /` error**: Malformed/non-URL `REDIS_URL` values (such as `/`) caused `ioredis` to attempt Unix domain socket connections instead of TCP (`redis://` / `rediss://`).
+5. **Broken secondary/unfinished paths**: Profile `Message` button navigated to `/messages?conv=<id>`, which `MessagesPage` ignored; `Saved` showed a `"Coming soon"` Reels tab; `Reels` had unimplemented comments (`/post/${reel.id}`), bookmark, and share buttons; `PostModal` duplicated post images on desktop.
+
+### Fixes Implemented
+- **Endpoint Normalization (`apps/web/lib/api-url.ts`, `apps/web/test/api-url.test.mjs`)**: Supports both base origin and `/graphql` URLs, strips trailing slashes, prevents `/graphql/graphql`, derives `ws://`/`wss://`, preserves localhost in dev, and refuses silent localhost fallback in production.
+- **Auth Token Lifecycle & Cache Isolation (`apps/web/app/api/auth/token/route.ts`, `apollo-client.ts`, `apollo-provider.tsx`)**: Added `/api/auth/token` refresh endpoint, proactive 45-minute refresh + reactive 1-shot retry on `UNAUTHENTICATED`, logout cache clearing via `client.clearStore()`, bounded retries on read queries only, and shared `ApiStatusBanner` for cold-start/network errors.
+- **Core Features Repaired**:
+  - Fixed `connectionMerge` page-1 replacement & cursor deduplication.
+  - Home Feed: deduplicated edges, meaningful empty state (`"Your feed is quiet. Follow people or share your first post."`), community public posts fallback when following nobody, and dismissible `OnboardingCard`.
+  - Compose & Posts: client `http`/`https` validation, duplicate-submit protection, inline `Edit post` (`UPDATE_POST`) in `PostCard`, fixed desktop `PostModal` layout.
+  - Search & Discovery: pre-search `"People to discover"` section using `GET_SUGGESTED_USERS`.
+  - Messaging: reads `?conv=` query parameter, preloads participants & updates caches on `createOrGetConversation` and `sendMessage`, removes dead image icon & fake `"Active now"`, fixes mobile sizing.
+  - Saved, Notifications, Analytics, Settings: removed `"Coming soon"` Reels tab, deduplicated subscription notifications, added empty states with CTAs, added Sign out section to Settings, fixed `AnalyticsPage` username & empty state.
+  - Temporarily hid incomplete **Reels** navigation entries (source files preserved intact).
+- **Database & Services (`apps/api`)**:
+  - Strict `redis://` / `rediss://` URL validation in `apps/api/src/redis.ts` (prevents `connect EACCES /`).
+  - Added `verifyNeo4jConnectivity()` and `/health?deep=1` check in `apps/api/src/neo4j.ts` and `apps/api/src/index.ts`.
+  - Added optional non-destructive `apps/api/src/demo-seed.ts` for local development only.
+
+### Verification Results
+- `pnpm --filter @social/api build` — passed.
+- `node --test apps/api/test/social-graph.test.cjs` — 9/9 passed.
+- `node --test apps/web/test/api-url.test.mjs` — 3/3 passed.
+- `node --test apps/web/test/oauth-auth.test.mjs` — 3/3 passed.
+- `pnpm --filter @social/web type-check` — passed.
+- `pnpm exec turbo run build --filter='{apps/web}...'` — passed with 0 lint warnings (17 routes).
+- Local E2E HTTP + GraphQL + WebSocket test (`localhost:3000` + `127.0.0.1:4000` with bare `NEXT_PUBLIC_API_URL=http://127.0.0.1:4000`): all 6 protected-route redirects (`307`), `/api/auth/token`, all 14 authenticated SSR routes (`200`), CRUD + follow/unfollow + messaging + `ON_NEW_MESSAGE` WebSocket subscription passed. (Chrome DevTools remote debugging was unavailable in this environment for interactive visual viewport screenshots.)
+
 ## Remaining Manual Dashboard Tasks
 
 1. **Redis on Render**: Inspect or replace `REDIS_URL` on Render (`social_media_api`). With the new code, `explore` and `trendingHashtags` will no longer hang even if Redis is down, but setting a reachable Redis URL restores caching.
